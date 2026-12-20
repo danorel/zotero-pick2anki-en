@@ -47,6 +47,8 @@ const ANKI_SOURCE_DESC: Record<AnkiFieldSource, string> = {
   source: "Dictionary page links + the item's zotero:// link + citation (authors/year)",
   wordwise_front: "Styled front for the Wordwise note type: the sentence with the word highlighted",
   wordwise_back: "Styled back for the Wordwise note type: pronunciation with audio, definitions, context, examples",
+  wordwise_back_def_only: "Front of the Wordwise reverse card: one definition and the sentence with the word masked",
+  wordwise_reverse: "Set to 1 so that Anki generates the reverse card",
 };
 
 /** Pane runtime state (cached Anki metadata) */
@@ -444,6 +446,9 @@ function renderAnkiSection(doc: Document, host: HTMLElement, s: Pick2ankiSetting
   // card behaviour
   const autoBody = addRow(host, "Add card after lookup", "Write the card as soon as a lookup finishes (duplicates follow the rule below); otherwise use the ➕ Anki button");
   autoBody.appendChild(checkbox(doc, s.ankiAutoAdd, (v) => setSetting("ankiAutoAdd", v)));
+
+  const reverseBody = addRow(host, "Create reverse card", "Wordwise note type: also a definition → word card (needs both reverse fields mapped above)");
+  reverseBody.appendChild(checkbox(doc, s.wordwiseReverse, (v) => setSetting("wordwiseReverse", v)));
 
   const dupBody = addRow(host, "Duplicate cards");
   dupBody.appendChild(select(doc, [["skip", "Skip"], ["add", "Add anyway"]], s.ankiDup, (v) => {

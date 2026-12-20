@@ -20,3 +20,4 @@ pref("popupMaxHeight", 260);            // Zotero only: popup max height (px)
 pref("sentenceExpand", true);           // Zotero only: expand selection to sentence
 pref("showCite", true);                 // Zotero only: attach item citation
 pref("edgeTtsFallback", false);         // Zotero only: Edge TTS audio fallback (off: slow, unreliable)
+pref("wordwiseReverse", true);          // fill the Wordwise reverse card fields

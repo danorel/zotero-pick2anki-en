@@ -24,6 +24,7 @@ declare namespace _ZoteroTypes {
       "sentenceExpand": boolean;
       "showCite": boolean;
       "edgeTtsFallback": boolean;
+      "wordwiseReverse": boolean;
     };
   }
 }

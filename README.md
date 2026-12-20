@@ -79,10 +79,16 @@ Progress is shown in the bottom-right corner of the reader. The annotation gets 
 For an existing "Wordwise" note type, paste this into **Settings → Pick2anki → Import / backup**, then enable Anki cards and pick a deck:
 
 ```json
-{"ankiNoteType":"Wordwise","ankiFieldMap":{"word":"Word","context":"Context","wordwise_front":"FrontContext","wordwise_back":"Back"}}
+{"ankiNoteType":"Wordwise","ankiFieldMap":{"word":"Word","context":"Context","wordwise_front":"FrontContext","wordwise_back":"Back","wordwise_back_def_only":"BackDefOnly","wordwise_reverse":"Reverse"}}
 ```
 
 The front shows the sentence with the word highlighted; the back shows pronunciation with audio, up to three definitions, the context with a link to the Zotero item, and up to three examples. The plugin only uses the note type's class names and never changes the note type. It also fills the first field, `Key`, as `<word>_en_english`, because Anki rejects notes whose first field is empty.
+
+#### Reverse card (definition → word)
+
+The note type's second card is shown only when `Reverse` is non-empty. Its front is `BackDefOnly`: the first definition with its part of speech, and the context sentence with the word and its regular inflections replaced by `_____`. If nothing in the sentence could be masked (for example an irregular form such as "ran"), the sentence is left out so the answer is not given away. The answer side is the same `Back` as on the first card.
+
+Turn **Create reverse card** off to leave both fields empty. If you set up the mapping before version 1.0.12, paste the JSON above again. Cards already in Anki are not changed.
 
 ## Settings
 
@@ -101,6 +107,7 @@ The front shows the sentence with the word highlighted; the back shows pronuncia
 | Expand to sentence | `sentenceExpand` | `true` |
 | Attach citation | `showCite` | `true` |
 | Edge TTS audio fallback | `edgeTtsFallback` | `false` |
+| Create reverse card | `wordwiseReverse` | `true` |
 
 Settings are stored under `extensions.zotero.zoteropick2anki.*`. Settings exported from the Obsidian Pick2anki plugin (`data.json`) can be pasted into **Import / backup**.
 

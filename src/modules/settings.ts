@@ -20,11 +20,14 @@ export type AnkiFieldSource =
   | "audio"       // audio file (Anki media collection)
   | "source"      // dictionary links + item link
   | "wordwise_front"  // styled front for the Wordwise note type
-  | "wordwise_back";  // styled back for the Wordwise note type
+  | "wordwise_back"   // styled back for the Wordwise note type
+  | "wordwise_back_def_only"  // Wordwise reverse card front: definition + masked sentence
+  | "wordwise_reverse";       // flag that makes Anki generate the reverse card
 
 export const ANKI_FIELD_SOURCES: AnkiFieldSource[] = [
   "word", "context", "phonetic", "def_single", "def_all",
   "examples", "extra", "audio", "source", "wordwise_front", "wordwise_back",
+  "wordwise_back_def_only", "wordwise_reverse",
 ];
 
 export const ANKI_SOURCE_LABELS: Record<AnkiFieldSource, string> = {
@@ -39,6 +42,8 @@ export const ANKI_SOURCE_LABELS: Record<AnkiFieldSource, string> = {
   source: "Source",
   wordwise_front: "Wordwise card front (HTML)",
   wordwise_back: "Wordwise card back (HTML)",
+  wordwise_back_def_only: "Wordwise reverse card front (HTML)",
+  wordwise_reverse: "Wordwise reverse card flag",
 };
 
 /** Example field name for each content source */
@@ -54,6 +59,8 @@ export const ANKI_SOURCE_PLACEHOLDERS: Record<AnkiFieldSource, string> = {
   source: "e.g. Source",
   wordwise_front: "e.g. FrontContext",
   wordwise_back: "e.g. Back",
+  wordwise_back_def_only: "e.g. BackDefOnly",
+  wordwise_reverse: "e.g. Reverse",
 };
 
 // ============ Plugin settings (dictionary lookup + Anki cards) ============
@@ -83,6 +90,7 @@ export interface Pick2ankiSettings {
   sentenceExpand: boolean;    // use the whole sentence from PDF/EPUB, else the selection
   showCite: boolean;          // attach citation to context/source fields
   edgeTtsFallback: boolean;   // Edge TTS as last audio fallback (slow, unreliable; off)
+  wordwiseReverse: boolean;   // fill the reverse card fields (definition -> word)
 }
 
 export const DEFAULT_SETTINGS: Pick2ankiSettings = {
@@ -104,4 +112,5 @@ export const DEFAULT_SETTINGS: Pick2ankiSettings = {
   sentenceExpand: true,
   showCite: true,
   edgeTtsFallback: false,
+  wordwiseReverse: true,
 };

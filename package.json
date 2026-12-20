@@ -1,7 +1,7 @@
 {
   "name": "zotero-pick2anki-en",
   "type": "module",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Zotero dictionary plugin: select an English word in the PDF/EPUB reader, read English definitions, and add an Anki card via AnkiConnect",
   "config": {
     "addonName": "Pick2anki EN",

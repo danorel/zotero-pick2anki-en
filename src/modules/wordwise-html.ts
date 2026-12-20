@@ -39,6 +39,77 @@ export function markWord(text: string, word: string): string {
   return out + escHtml(text.slice(last));
 }
 
+const MASK = "_____";
+
+const escRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** One word with its regular inflections: strips, stripped, making, tries */
+function inflections(token: string): string {
+  const forms = [`${escRe(token)}(?:s|es|ed|ing|d)?`];
+  const stem = token.slice(0, -1);
+  if (/[^aeiou][aeiou][bdglmnprt]$/i.test(token)) forms.push(`${escRe(token + token.slice(-1))}(?:ed|ing)`);
+  if (/e$/i.test(token)) forms.push(`${escRe(stem)}ing`);
+  if (/[^aeiou]y$/i.test(token)) forms.push(`${escRe(stem)}(?:ies|ied)`);
+  return `(?:${forms.join("|")})`;
+}
+
+/** Hide every given term (word or phrase) and its inflections. A phrase that does not occur
+ *  in one piece ("gave it up") has each of its words hidden instead. */
+export function maskWord(text: string, terms: string[]): { text: string; masked: boolean } {
+  let out = text;
+  const hide = (pattern: string): boolean => {
+    const before = out;
+    out = out.replace(new RegExp(`\\b${pattern}\\b`, "gi"), MASK);
+    return out !== before;
+  };
+  for (const term of terms) {
+    const tokens = term.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    if (!hide(tokens.map(inflections).join("[\\s-]+")) && tokens.length > 1) {
+      for (const t of tokens) hide(inflections(t));
+    }
+  }
+  // words split across PDF spans, which have no word boundary to match
+  for (const term of terms) {
+    if (out !== text || !term.trim()) break;
+    // findAllTerms also returns parts of longer words ("strip" in "stripe"): keep split ones only
+    for (const h of findAllTerms(out, term).reverse()) {
+      if (!/\s/.test(out.slice(h.index, h.index + h.length))) continue;
+      out = out.slice(0, h.index) + MASK + out.slice(h.index + h.length);
+    }
+  }
+  return { text: out, masked: out !== text };
+}
+
+/** The first dictionary result that has definitions */
+function mainResult(bundle: DictLookupBundle | null) {
+  return bundle?.sources.find((s) => s.ok && s.result && s.result.definitions.length > 0)?.result;
+}
+
+/** Front of the reverse card: one sense and the sentence, with the word hidden. "" without a
+ *  definition, so that Anki generates no reverse card. */
+export function wordwiseReverseFront(input: WordwiseInput, bundle: DictLookupBundle | null): string {
+  const result = mainResult(bundle);
+  const def = result?.definitions[0];
+  if (!result || !def) return "";
+  // the headword too: the selection may be an inflected form of it
+  const terms = [input.word, result.word];
+  const meaning = maskWord(def.meaning.replace(/(?:\s*:)+\s*$/, "").trim(), terms).text;
+  if (!meaning) return "";
+  // nothing hidden means an unrecognised form (ran, gave) may be showing: leave the sentence out
+  const sentence = maskWord(sentenceOf(input), terms);
+  const context = sentence.masked
+    ? block("div", "lookup-context",
+      block("div", "lookup-context-label", "Context") + block("div", "lookup-context-text", escHtml(sentence.text)))
+    : "";
+  const label = '<div class="reverse-label-wrapper"><div class="reverse-label wordwise-language-indicator">Reverse'
+    + '<span class="wordwise-language-tooltip">Reverse Card</span></div></div><div class="reverse-spacer"></div>';
+  return block("div", "wordwise-auto", block("div", "lookup-card", label + block("div", "lookup-card-inner",
+    block("div", "lookup-meta", block("span", "lookup-part-of-speech", escHtml(posPretty(def.pos))))
+    + block("div", "lookup-definition", escHtml(meaning))
+    + context)));
+}
+
 /** The context sentence, or "" when only the word itself is known */
 function sentenceOf(input: WordwiseInput): string {
   const s = (input.contextSentence || "").trim();
@@ -56,7 +127,7 @@ export function wordwiseFront(input: WordwiseInput): string {
 
 export function wordwiseBack(input: WordwiseInput, bundle: DictLookupBundle | null, audioRef = ""): string {
   const word = input.word.trim();
-  const result = bundle?.sources.find((s) => s.ok && s.result && s.result.definitions.length > 0)?.result;
+  const result = mainResult(bundle);
   const defs = (result?.definitions ?? []).slice(0, MAX_DEFINITIONS);
   const pos = (p?: string): string => block("span", "lookup-part-of-speech", escHtml(posPretty(p)));
 

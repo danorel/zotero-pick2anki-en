@@ -18,7 +18,7 @@ import { edgeSynth, EDGE_VOICES } from "./edge-tts";
 import { request } from "./http";
 import { bytesToBase64, log } from "./env";
 import { sha256Hex } from "./sha256";
-import { wordwiseBack, wordwiseFront, wordwiseKey } from "./wordwise-html";
+import { wordwiseBack, wordwiseFront, wordwiseKey, wordwiseReverseFront } from "./wordwise-html";
 
 // ---------- JSON-RPC ----------
 interface AnkiEnvelope<T> { result?: T; error?: string }
@@ -114,6 +114,9 @@ function buildFieldContent(
   switch (src) {
     case "wordwise_front": return wordwiseFront(input);
     case "wordwise_back": return wordwiseBack(input, bundle, audioRef);
+    case "wordwise_back_def_only": return wordwiseReverseFront(input, bundle);
+    // the template shows BackDefOnly only when this is non-empty
+    case "wordwise_reverse": return wordwiseReverseFront(input, bundle) ? "1" : "";
     case "word": return escHtml(input.word.trim());
     case "phonetic": return escHtml(bundlePhoneticText(bundle));
     case "def_single": return bundle ? singleDefHtml(bundle) : "";
@@ -275,7 +278,9 @@ export async function addWordCard(
   const audioFields = new Set<string>();
   for (const [field, src] of pairs) {
     if (src === "audio") audioFields.add(field);
-    else add(field, buildFieldContent(src, input, bundle, audioRef));
+    else if (s.wordwiseReverse || (src !== "wordwise_back_def_only" && src !== "wordwise_reverse")) {
+      add(field, buildFieldContent(src, input, bundle, audioRef));
+    }
   }
   for (const field of audioFields) add(field, audioRef);
   const contents: Record<string, string> = {};
@@ -283,7 +288,7 @@ export async function addWordCard(
   const JOIN = '<div style="height:6px"></div>';
   for (const [field, parts] of fieldParts) contents[field] = parts.join(JOIN);
   // Anki rejects a note with an empty first field; Wordwise's is "Key", which has no content source
-  const usesWordwise = pairs.some(([, src]) => src === "wordwise_front" || src === "wordwise_back");
+  const usesWordwise = pairs.some(([, src]) => src.startsWith("wordwise_"));
   if (usesWordwise && fieldsList[0] === "Key" && !contents.Key) contents.Key = wordwiseKey(input.word);
 
   // duplicates

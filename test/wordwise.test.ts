@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 import { addWordCard } from "../src/modules/anki";
 import { fetchBinary } from "../src/modules/http";
 import { getItemContext, toSelectUri } from "../src/modules/item-context";
-import { markWord, wordwiseBack, wordwiseFront } from "../src/modules/wordwise-html";
+import { markWord, maskWord, wordwiseBack, wordwiseFront, wordwiseReverseFront } from "../src/modules/wordwise-html";
 import { ANKI_FIELD_SOURCES, DEFAULT_SETTINGS } from "../src/modules/settings";
 import type { DictLookupBundle } from "../src/modules/dict-types";
 
@@ -117,7 +117,7 @@ describe("item link", () => {
 });
 
 describe("addWordCard", () => {
-  async function write(map: Record<string, string>, audio: boolean) {
+  async function write(map: Record<string, string>, audio: boolean, extra: object = {}) {
     let fields: Record<string, string> = {};
     const http = (globalThis as any).Zotero.HTTP;
     http.request = async (_m: string, url: string, o: { body?: string }) => {
@@ -128,11 +128,11 @@ describe("addWordCard", () => {
       }
       const { action, params } = JSON.parse(o.body as string);
       if (action === "addNote") fields = params.note.fields;
-      const result = action === "modelFieldNames" ? ["Key", "Word", "Context", "FrontContext", "Back", "Audio"] : 1;
+      const result = action === "modelFieldNames" ? ["Key", "Word", "Context", "FrontContext", "Back", "Audio", "BackDefOnly", "Reverse"] : 1;
       return { status: 200, responseText: JSON.stringify({ result, error: null }) };
     };
     const res = await addWordCard(
-      { ...DEFAULT_SETTINGS, ankiEnabled: true, ankiDeck: "d", ankiNoteType: "Wordwise", ankiDup: "add", ankiFieldMap: map },
+      { ...DEFAULT_SETTINGS, ankiEnabled: true, ankiDeck: "d", ankiNoteType: "Wordwise", ankiDup: "add", ankiFieldMap: map, ...extra },
       { word: "Strip", contextSentence: "We strip text.", bundle: bundle("to remove", { audioUrl: "https://audio.test/a.mp3" }) },
     );
     return { res, fields };
@@ -158,7 +158,74 @@ describe("addWordCard", () => {
     assert.deepEqual(Object.keys(fields).sort(), ["Audio", "Word"]);
   });
 
+  const reverse = { wordwise_back: "Back", wordwise_back_def_only: "BackDefOnly", wordwise_reverse: "Reverse" };
+
+  it("fills the reverse card fields", async () => {
+    const { fields } = await write(reverse, true);
+    assert.equal(fields.Reverse, "1");
+    assert.equal(dom(fields.BackDefOnly).querySelector(".lookup-context-text")!.textContent, "We _____ text.");
+  });
+
+  it("leaves the reverse fields empty when the setting is off", async () => {
+    const { res, fields } = await write(reverse, true, { wordwiseReverse: false });
+    assert.ok(res.added, res.message);
+    assert.equal(fields.BackDefOnly, undefined);
+    assert.equal(fields.Reverse, undefined);
+  });
+
   it("offers both new sources", () => {
     assert.ok(ANKI_FIELD_SOURCES.includes("wordwise_front") && ANKI_FIELD_SOURCES.includes("wordwise_back"));
+  });
+});
+
+describe("masking", () => {
+  const mask = (text: string, term: string) => maskWord(text, [term]).text;
+
+  it("hides regular inflections in any case", () => {
+    assert.equal(mask("Strip it. He strips, stripped and was STRIPPING.", "strip"),
+      "_____ it. He _____, _____ and was _____.");
+    assert.equal(mask("making tries tried", "make"), "_____ tries tried");
+    assert.equal(mask("He tries; she tried to try.", "try"), "He _____; she _____ to _____.");
+    assert.equal(mask("A stripe on the airstrip.", "strip"), "A stripe on the airstrip.");
+  });
+
+  it("hides phrases, together or apart", () => {
+    assert.equal(mask("It takes into account and took into account.", "take into account"),
+      "It _____ and took into account.");
+    assert.equal(mask("They stripped off the paint.", "strip off"), "They _____ the paint.");
+    assert.equal(mask("Strip the paint off.", "strip off"), "_____ the paint _____.");
+  });
+
+  it("hides a word split across PDF spans", () => {
+    assert.equal(mask("It cata lyses this.", "catalyses"), "It _____ this.");
+  });
+
+  it("keeps the word out of the reverse front", () => {
+    const b = bundle("to implicitly suggest something: ", {
+      word: "implicitly", examples: [{ en: "She implicitly agreed." }],
+    });
+    const html = wordwiseReverseFront({
+      word: "implicitly",
+      contextSentence: "The user Implicitly approved it, implicitly.",
+      cite: "Implicitly yours", note: { name: "Implicitly yours" },
+    }, b);
+    assert.doesNotMatch(html, /implicit/i);
+    const doc = dom(html);
+    assert.equal(doc.querySelector(".lookup-definition")!.textContent, "to _____ suggest something");
+    assert.equal(doc.querySelector(".lookup-part-of-speech")!.textContent, "verb");
+    assert.equal(doc.querySelectorAll(".lookup-definition").length, 1);
+    assert.equal(doc.querySelector(".lookup-pronunciation, .audio-button-container, .lookup-examples"), null);
+  });
+
+  it("drops a sentence in which nothing could be hidden", () => {
+    const doc = dom(wordwiseReverseFront({ word: "run", contextSentence: "He ran home." }, bundle("to move fast")));
+    assert.equal(doc.querySelector(".lookup-context"), null);
+  });
+
+  it("escapes, and is empty without a definition", () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    const html = wordwiseReverseFront({ word: "strip", contextSentence: `strip ${evil}` }, bundle(evil));
+    assert.equal(dom(html).querySelector("img"), null);
+    assert.equal(wordwiseReverseFront({ word: "strip" }, null), "");
   });
 });
