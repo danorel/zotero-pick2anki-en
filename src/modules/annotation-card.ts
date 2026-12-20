@@ -58,7 +58,7 @@ function pageSentence(reader: any, word: string, item: any): string {
   }
 }
 
-export interface AnnotationResult { ok: boolean; message: string }
+export interface AnnotationResult { ok: boolean; message: string; skipped?: boolean }
 
 const inFlight = new Set<string>();
 
@@ -96,15 +96,16 @@ export async function addAnnotationCard(
       bundle,
     }, undefined, (stage) => onProgress(`${word}: ${stage}`));
     if (!res.ok) return fail("Failed to add to Anki: " + res.message);
-    if (res.skipped) return { ok: true, message: res.message };
+    // a duplicate is in Anki already: tag it too, so that it is not tried again
+    const done: AnnotationResult = { ok: true, message: res.message, skipped: res.skipped };
     try {
       item.addTag(ANKI_TAG);
       await item.saveTx();
     } catch (e) {
       log("Could not tag the annotation: " + (e instanceof Error ? e.message : String(e)));
-      return { ok: true, message: `${res.message} (could not add the "${ANKI_TAG}" tag)` };
+      return { ...done, message: `${res.message} (could not add the "${ANKI_TAG}" tag)` };
     }
-    return { ok: true, message: res.message };
+    return done;
   } catch (e) {
     return fail("Failed to add to Anki: " + (e instanceof Error ? e.message : String(e)));
   } finally {

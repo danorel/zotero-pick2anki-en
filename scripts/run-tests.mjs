@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-for (const name of ["page-text.test", "prefs-ui.test", "wordwise.test", "annotation.test", "hooks.test", "integration"]) {
+for (const name of ["page-text.test", "prefs-ui.test", "wordwise.test", "annotation.test", "hooks.test", "batch.test", "integration"]) {
   const outfile = resolve(root, `test/dist/${name}.mjs`);
   await build({
     entryPoints: [resolve(root, `test/${name}.ts`)],

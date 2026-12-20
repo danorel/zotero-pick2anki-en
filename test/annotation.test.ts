@@ -98,6 +98,12 @@ describe("writing", () => {
     assert.equal(item.saved, 1);
   });
 
+  it("tags a duplicate so that it is not tried again", async () => {
+    const { res, item } = await run("cannot create note because it is a duplicate");
+    assert.ok(res.ok && res.skipped, res.message);
+    assert.ok(item.hasTag("anki"));
+  });
+
   it("does not tag when Anki refuses the note", async () => {
     const { res, item } = await run("deck was not found");
     assert.equal(res.ok, false);

@@ -74,6 +74,14 @@ Right-click a highlight or underline (on the page or in the sidebar, or use its 
 
 Progress is shown in the bottom-right corner of the reader. The annotation gets the tag `anki` once the card is written, and tagged annotations are skipped. Remove the tag to add it again.
 
+### All pending highlights (for example from an iPad)
+
+1. Highlight words while reading on the iPad. For a longer highlight, put the word first in the comment.
+2. Let both devices sync.
+3. On the computer, with Anki running, select books or their PDF/EPUB attachments, then right-click → **Add pending highlights to Anki**. The same command is in the **Tools** menu; with no item selected it takes everything in the selected collection.
+
+Highlights are added one at a time, and a summary appears at the end. Added ones, and ones Anki already has, get the tag `anki` and are skipped next time; failed ones stay untagged, so run the command again to retry. No page is open during a batch, so a short highlight gives a card front with the word only, and its reverse card has no context sentence. Highlight the sentence and name the word in the comment if you want the sentence on the card.
+
 ### Wordwise note type
 
 For an existing "Wordwise" note type, paste this into **Settings → Pick2anki EN → Import / backup**, then enable Anki cards and pick a deck:

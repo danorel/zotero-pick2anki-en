@@ -6,8 +6,10 @@ import { config } from "../package.json";
 import { log } from "./modules/env";
 import { loadSettings } from "./modules/settings-store";
 import { registerReaderHandlers } from "./modules/reader";
+import { registerBatchMenus } from "./modules/batch";
 
 let unregisterReader: (() => void) | null = null;
+let unregisterMenus: (() => void) | null = null;
 
 /** Stable, so that Zotero rejects a second pane of this plugin instead of showing it twice */
 const PREFS_PANE_ID = `${config.addonID}-prefpane`;
@@ -27,6 +29,12 @@ async function onStartup(): Promise<void> {
 
   await registerPrefsPane();
   unregisterReader = registerReaderHandlers();
+  try {
+    unregisterMenus?.();
+    unregisterMenus = registerBatchMenus();
+  } catch (e) {
+    log("Failed to register menus: " + (e instanceof Error ? e.message : String(e)));
+  }
 
   addon.data.initialized = true;
   log(`${config.addonName} loaded (plugin ID ${config.addonID})`);
@@ -71,6 +79,8 @@ function onShutdown(): void {
   }
   unregisterReader = null;
   unregisterPrefsPane();
+  unregisterMenus?.();
+  unregisterMenus = null;
   addon.data.alive = false;
   try {
     // Remove the plugin instance from Zotero
