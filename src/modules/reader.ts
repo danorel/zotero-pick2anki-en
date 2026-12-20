@@ -20,7 +20,7 @@ import type { SelectionPosition } from "./page-text";
 import { sentenceContains } from "./sentence";
 import { div, el, empty } from "./zdom";
 import { log } from "./env";
-import { READER_CSS_ID, readerCssText } from "./styles";
+import { injectReaderStyles } from "./styles";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -91,7 +91,7 @@ function onRenderSelectionPopup(event: ReaderSelectionEvent): void {
   // English words and short phrases only (not paragraphs, > 5 words or > 60 characters)
   if (!canUseOnlineDict(word)) return;
 
-  injectStyles(doc);
+  injectReaderStyles(doc);
   // Do not remove the host popup's width limit: with max-width "none" it sizes to
   // max-content, covers the whole page and also widens other plugins' panels
   // (they share the container). Only our own panel is constrained
@@ -382,16 +382,4 @@ function resolveSentence(
     log("Sentence expansion failed, using the selection: " + (e instanceof Error ? e.message : String(e)));
   }
   return word;
-}
-
-// ---------- Style injection (the reader is a separate iframe) ----------
-function injectStyles(doc: Document): void {
-  try {
-    if (doc.getElementById?.(READER_CSS_ID)) return;
-    const style = el(doc, "style", { attr: { id: READER_CSS_ID } });
-    style.textContent = readerCssText();
-    (doc.head || doc.documentElement)?.appendChild(style);
-  } catch (e) {
-    log("Style injection failed: " + (e instanceof Error ? e.message : String(e)));
-  }
 }

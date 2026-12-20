@@ -1,6 +1,6 @@
 // ============ "Add to Anki" for existing highlight/underline annotations ============
 // Offered in the reader's annotation context menu (right click, or the "…" button).
-// There is no selection popup here, so progress is shown in a Zotero progress window.
+// There is no selection popup here, so progress is shown in a toast inside the reader.
 import { addWordCard } from "./anki";
 import { log } from "./env";
 import { getItemContext } from "./item-context";
@@ -9,6 +9,8 @@ import { extractPageSentence, findTextLayer } from "./page-text";
 import type { SelectionPosition } from "./page-text";
 import { sentenceContains } from "./sentence";
 import { getSettings } from "./settings-store";
+import { injectReaderStyles } from "./styles";
+import { div } from "./zdom";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -110,18 +112,49 @@ export async function addAnnotationCard(
   }
 }
 
-/** Run one annotation with a progress window line */
-async function addWithProgress(reader: any, item: any): Promise<void> {
-  const Z = (globalThis as any).Zotero;
-  const win = new Z.ProgressWindow({ closeOnClick: true });
-  win.changeHeadline("Pick2anki");
-  const line = new win.ItemProgress("annotation", "Add to Anki…");
-  win.show();
-  const res = await addAnnotationCard(reader, item, (stage) => line.setText(stage));
-  line.setText(res.message);
-  if (res.ok) line.setProgress(100);
-  else line.setError();
-  win.startCloseTimer(res.ok ? 4000 : 8000);
+interface Toast { update(text: string, state?: "ok" | "err"): void }
+
+const TOAST_MS = { ok: 4000, err: 8000 };
+
+/** A toast in the reader document; logs only if there is none. The reader may be closed
+ *  at any moment, so every DOM access is guarded. */
+function createToast(reader: any): Toast {
+  let node: HTMLElement | null = null;
+  const guard = (what: string, fn: () => void): void => {
+    try { fn(); } catch (e) { log(`Toast ${what} failed: ` + (e instanceof Error ? e.message : String(e))); }
+  };
+  guard("creation", () => {
+    const doc = reader?._iframeWindow?.document as Document | undefined;
+    const root = doc?.body || doc?.documentElement;
+    if (!doc || !root) { log("Toast: no reader document"); return; }
+    injectReaderStyles(doc);
+    let stack = doc.querySelector(".zop2a-toasts");
+    if (!stack) stack = root.appendChild(div(doc, "zop2a-toasts"));
+    node = stack.appendChild(div(doc, "zop2a-toast"));
+  });
+  return {
+    update(text, state) {
+      log("Add to Anki: " + text);
+      guard("update", () => {
+        if (!node) return;
+        node.textContent = text;
+        if (!state) return;
+        node.classList.add(`zop2a-toast-${state}`);
+        const toast = node;
+        (globalThis as any).Zotero.getMainWindow().setTimeout(
+          () => guard("removal", () => toast.remove()), TOAST_MS[state]);
+      });
+    },
+  };
+}
+
+/** Run one annotation with a toast showing its progress */
+export async function addWithProgress(reader: any, item: any): Promise<void> {
+  log(`Add to Anki: annotation ${item.key}, creating the toast`);
+  const toast = createToast(reader);
+  toast.update("Add to Anki…");
+  const res = await addAnnotationCard(reader, item, (stage) => toast.update(stage));
+  toast.update(res.message, res.ok ? "ok" : "err");
 }
 
 /** createAnnotationContextMenu handler: entries must be appended synchronously */
@@ -136,6 +169,7 @@ export function onAnnotationContextMenu(event: any): void {
   event.append({
     label: "Add to Anki",
     onCommand: () => {
+      log(`Add to Anki: menu command, ${items.length} annotation(s)`);
       void (async () => {
         for (const item of items) await addWithProgress(event.reader, item);
       })().catch((e) => log("Add to Anki failed: " + (e instanceof Error ? e.message : String(e))));

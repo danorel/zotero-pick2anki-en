@@ -7,6 +7,7 @@
 
 /* ---------- Theme variables for Zotero (scoped, does not leak into the reader) ---------- */
 .zop2a-popup,
+.zop2a-toast,
 .zopick2anki-prefs {
   --layer-popover: 20;
   --background-primary: #ffffff;
@@ -40,6 +41,7 @@
 
 @media (prefers-color-scheme: dark) {
   .zop2a-popup,
+  .zop2a-toast,
   .zopick2anki-prefs {
     --background-primary: #2b2c2f;
     --background-secondary: #242528;
@@ -532,3 +534,27 @@
   align-items: center;
   gap: 6px;
 }
+
+/* ---------- "Add to Anki" toast (annotation menu) ---------- */
+.zop2a-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(360px, calc(100% - 32px));
+}
+.zop2a-toast {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 4px solid #888;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  font: 13px/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.zop2a-toast-ok { border-left-color: #2e9d55; }
+.zop2a-toast-err { border-left-color: #d64545; }

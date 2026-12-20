@@ -1,8 +1,8 @@
 // Offline tests of "Add to Anki" on annotations: word-vs-sentence decision, tagging.
-import "./zotero-stub";
+import { jsdom } from "./zotero-stub";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { addAnnotationCard, decideCard, onAnnotationContextMenu } from "../src/modules/annotation-card";
+import { addAnnotationCard, addWithProgress, decideCard, onAnnotationContextMenu } from "../src/modules/annotation-card";
 
 import { saveSettings } from "../src/modules/settings-store";
 import { DEFAULT_SETTINGS } from "../src/modules/settings";
@@ -102,5 +102,26 @@ describe("writing", () => {
     const { res, item } = await run("deck was not found");
     assert.equal(res.ok, false);
     assert.equal(item.hasTag("anki"), false);
+  });
+});
+
+describe("toast", () => {
+  const doc = jsdom.window.document;
+
+  it("shows the final message in the reader and removes it later", async () => {
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    Z.getMainWindow = () => ({ setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms }) });
+    await addWithProgress({ _iframeWindow: { document: doc } }, annotation("strip", ["anki"]));
+    const toast = doc.querySelector(".zop2a-toasts > .zop2a-toast")!;
+    assert.match(toast.textContent!, /already tagged/);
+    assert.ok(toast.classList.contains("zop2a-toast-err"));
+    assert.deepEqual(timers.map((t) => t.ms), [8000]);
+    timers[0].fn();
+    assert.equal(doc.querySelector(".zop2a-toast"), null);
+    assert.ok(doc.querySelector("style")!.textContent!.includes(".zop2a-toast"));
+  });
+
+  it("only logs without a reader document", async () => {
+    await addWithProgress({}, annotation("strip", ["anki"]));
   });
 });

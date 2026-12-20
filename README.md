@@ -72,7 +72,7 @@ Right-click a highlight or underline (on the page or in the sidebar, or use its 
 - Up to 3 words highlighted: that is the word. The sentence is taken from the PDF page; in EPUB and web snapshots, or when the highlight cannot be located, the card front shows the word only.
 - A longer highlight: put the word first in the annotation comment. The highlighted text becomes the sentence.
 
-The annotation gets the tag `anki` once the card is written, and tagged annotations are skipped. Remove the tag to add it again.
+Progress is shown in the bottom-right corner of the reader. The annotation gets the tag `anki` once the card is written, and tagged annotations are skipped. Remove the tag to add it again.
 
 ### Wordwise note type
 
