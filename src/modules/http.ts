@@ -54,8 +54,11 @@ function xhrFromError(e: unknown): XhrLike | null {
 function toResponse(xhr: XhrLike | null, responseType: "text" | "arraybuffer"): HttpResponse {
   const status = typeof xhr?.status === "number" ? xhr.status : 0;
   let text = "";
-  if (typeof xhr?.responseText === "string") text = xhr.responseText;
-  else if (typeof xhr?.response === "string") text = xhr.response;
+  // a real XHR throws on reading responseText when responseType is "arraybuffer"
+  if (responseType === "text") {
+    if (typeof xhr?.responseText === "string") text = xhr.responseText;
+    else if (typeof xhr?.response === "string") text = xhr.response;
+  }
   let json: unknown = null;
   if (text) {
     try { json = JSON.parse(text); } catch { json = null; }

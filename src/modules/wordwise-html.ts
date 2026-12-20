@@ -60,17 +60,20 @@ export function wordwiseBack(input: WordwiseInput, bundle: DictLookupBundle | nu
   const defs = (result?.definitions ?? []).slice(0, MAX_DEFINITIONS);
   const pos = (p?: string): string => block("span", "lookup-part-of-speech", escHtml(posPretty(p)));
 
+  const headerPos = defs[0]?.pos;
   const audio = block("span", "audio-button-container", block("span", "audio-button-anki", escHtml(audioRef)));
   const phonetic = block("span", "lookup-pronunciation-text", escHtml(result?.phonetic || ""));
   const acronym = /[A-Z]/.test(word) && word === word.toUpperCase() && word.length > 1;
   const header = block("div", "lookup-header",
     block("span", acronym ? "lookup-word is-acronym" : "lookup-word", escHtml(word))
     + block("div", "lookup-pronunciation", phonetic + audio)
-    + block("div", "lookup-meta", pos(defs[0]?.pos)));
+    + block("div", "lookup-meta", pos(headerPos)));
 
   const definitions = defs.map((d) => {
-    const meaning = escHtml(d.meaning.trim());
-    const label = pos(d.pos);
+    // dictionaries end a definition with ":" when examples follow
+    const meaning = escHtml(d.meaning.replace(/(?:\s*:)+\s*$/, "").trim());
+    // the header already names the first part of speech
+    const label = posPretty(d.pos) === posPretty(headerPos) ? "" : pos(d.pos);
     return block("div", "lookup-definition", meaning && label ? `${label} ${meaning}` : meaning);
   }).join("");
 

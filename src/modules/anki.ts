@@ -15,8 +15,8 @@ import {
 } from "./online-dict";
 import { allDefsHtml, escHtml, examplesHtml, extrasHtml, singleDefHtml } from "./dict-html";
 import { edgeSynth, EDGE_VOICES } from "./edge-tts";
-import { fetchBinary as httpFetchBinary, request } from "./http";
-import { bytesToBase64 } from "./env";
+import { request } from "./http";
+import { bytesToBase64, log } from "./env";
 import { sha256Hex } from "./sha256";
 import { wordwiseBack, wordwiseFront, wordwiseKey } from "./wordwise-html";
 
@@ -78,7 +78,14 @@ export interface CardInput {
   bundle?: DictLookupBundle | null;      // structured dictionary result
 }
 
-export interface AddCardResult { ok: boolean; added: boolean; skipped: boolean; message: string }
+export interface AddCardResult {
+  ok: boolean;
+  added: boolean;
+  skipped: boolean;
+  message: string;
+  /** the card was written, but something is missing from it */
+  warning?: string;
+}
 
 /** Progress callback so the UI can show the current stage */
 export type CardProgress = (stage: string) => void;
@@ -163,16 +170,18 @@ function sanitizeName(w: string): string {
   return w.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "word";
 }
 
-/** Download pronunciation mp3 (null on failure, never throws).
+/** Download a pronunciation mp3; throws with the reason.
  *  8s timeout: audio is optional and must not delay the card. */
-async function fetchBinary(url: string): Promise<ArrayBuffer | null> {
-  const buf = await httpFetchBinary(url, 8000);
-  if (!buf || buf.byteLength < 1024) return null;
+async function downloadMp3(url: string): Promise<ArrayBuffer> {
+  const resp = await request(url, { method: "GET", responseType: "arraybuffer", timeout: 8000 });
+  if (resp.status !== 200) throw new Error(`HTTP ${resp.status}`);
+  const buf = resp.arrayBuffer;
+  if (!buf || buf.byteLength < 1024) throw new Error("empty response");
   // reject HTML error pages (mp3 starts with ID3 or 0xFF)
   const head = new Uint8Array(buf.slice(0, 4));
   const isMp3 = (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) // ID3
     || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0);                     // 0xFFEx frame header
-  if (!isMp3) return null;
+  if (!isMp3) throw new Error("not an mp3 file");
   return buf;
 }
 
@@ -189,16 +198,23 @@ function bufToBase64(buf: ArrayBuffer): string {
   return bytesToBase64(new Uint8Array(buf));
 }
 
-async function storeAudio(s: Pick2ankiSettings, input: CardInput): Promise<{ fileName: string; audioRef: string } | null> {
+/** Fetch the pronunciation and store it in Anki; throws with the reason if that fails */
+async function storeAudio(s: Pick2ankiSettings, input: CardInput): Promise<string> {
   const word = input.word.trim();
-  if (!word) return null;
   const candidates = bundleAudioCandidates(input.bundle ?? null, word);
   let bytes: ArrayBuffer | null = null;
   let usedUrl = "";
+  let reason = candidates.length === 0 ? "the dictionaries gave no audio link" : "";
   // at most 2 candidates, 8s each
   for (const u of candidates.slice(0, 2)) {
-    bytes = await fetchBinary(u);
-    if (bytes) { usedUrl = u; break; }
+    try {
+      bytes = await downloadMp3(u);
+      usedUrl = u;
+      break;
+    } catch (e) {
+      reason = e instanceof Error ? e.message : String(e);
+      log(`Audio download failed: ${u}: ${reason}`);
+    }
   }
   if (!bytes && s.edgeTtsFallback) {
     // optional Edge TTS fallback (the browser WebSocket cannot set Cookie/Origin headers,
@@ -206,12 +222,10 @@ async function storeAudio(s: Pick2ankiSettings, input: CardInput): Promise<{ fil
     bytes = await synthTtsBytes(word);
     usedUrl = "edge-tts";
   }
-  if (!bytes) return null;
+  if (!bytes) throw new Error(reason || "no audio");
   const fileName = `p2a-${sanitizeName(word).slice(0, 24)}-${shortHash(word + "|" + usedUrl)}.mp3`;
-  try {
-    await ankiInvoke("storeMediaFile", { filename: fileName, data: bufToBase64(bytes) }, s.ankiConnectUrl);
-    return { fileName, audioRef: `[sound:${fileName}]` };
-  } catch { return null; }
+  await ankiInvoke("storeMediaFile", { filename: fileName, data: bufToBase64(bytes) }, s.ankiConnectUrl);
+  return `[sound:${fileName}]`;
 }
 
 // ---------- Main entry: write one card ----------
@@ -245,8 +259,12 @@ export async function addWordCard(
   let audioWarn = "";
   if (pairs.some(([, src]) => src === "audio" || src === "wordwise_back")) {
     onProgress?.("Audio…");
-    audioRef = (await storeAudio(s, input))?.audioRef ?? "";
-    if (!audioRef) audioWarn = " (audio unavailable, card written without it)";
+    try {
+      audioRef = await storeAudio(s, input);
+    } catch (e) {
+      audioWarn = ` (audio unavailable: ${e instanceof Error ? e.message : String(e)})`;
+      log("Card written without audio" + audioWarn);
+    }
   }
 
   // Several sources may map to one field: contents are joined in source order, audio last
@@ -285,7 +303,8 @@ export async function addWordCard(
       }
     }
     await ankiInvoke("addNote", { note }, s.ankiConnectUrl);
-    return { ok: true, added: true, skipped: false, message: `Added to Anki: ${input.word} → ${s.ankiDeck}${audioWarn}${missingWarn}` };
+    return { ok: true, added: true, skipped: false, message: `Added to Anki: ${input.word} → ${s.ankiDeck}${audioWarn}${missingWarn}`,
+      warning: (audioWarn + missingWarn).trim() || undefined };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     // addNote may still report a duplicate (race or differing checks): treat as skipped

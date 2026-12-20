@@ -296,7 +296,7 @@ async function addSelectionToAnki(state: PopupState, settings: Pick2ankiSettings
       setMessage(state, `"${word}" already exists, skipped`);
     } else if (res.added) {
       setAnkiButton(state, "ok");
-      setMessage(state, ""); // the ✔ on the button is the feedback
+      setMessage(state, res.warning ?? "", !!res.warning); // otherwise the ✔ is the feedback
     }
   } catch (e) {
     setAnkiButton(state, "err");

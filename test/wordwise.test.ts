@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { addWordCard } from "../src/modules/anki";
+import { fetchBinary } from "../src/modules/http";
 import { getItemContext, toSelectUri } from "../src/modules/item-context";
 import { markWord, wordwiseBack, wordwiseFront } from "../src/modules/wordwise-html";
 import { ANKI_FIELD_SOURCES, DEFAULT_SETTINGS } from "../src/modules/settings";
@@ -64,6 +65,46 @@ describe("markup", () => {
   });
 });
 
+describe("definitions", () => {
+  const two = (a: string, b: string): DictLookupBundle => ({
+    word: "strip",
+    sources: [{ id: "oxford", name: "Oxford", url: "u", ok: true, result: {
+      word: "strip", source: "Oxford",
+      definitions: [{ meaning: "to remove :", pos: a }, { meaning: "a long narrow piece:  ", pos: b }],
+    } }],
+  });
+  const labels = (doc: Document) => Array.from(doc.querySelectorAll(".lookup-part-of-speech"), (e) => e.textContent);
+
+  it("names a shared part of speech once", () => {
+    const doc = dom(wordwiseBack({ word: "strip" }, two("verb", "verb")));
+    assert.deepEqual(labels(doc), ["verb"]);
+    assert.ok(doc.querySelector(".lookup-meta .lookup-part-of-speech"));
+  });
+
+  it("names a different part of speech on its definition", () => {
+    const doc = dom(wordwiseBack({ word: "strip" }, two("verb", "noun")));
+    assert.deepEqual(labels(doc), ["verb", "noun"]);
+    assert.equal(doc.querySelectorAll(".lookup-definition")[1].querySelector(".lookup-part-of-speech")!.textContent, "noun");
+  });
+
+  it("drops the trailing colon", () => {
+    const doc = dom(wordwiseBack({ word: "strip" }, two("verb", "verb")));
+    assert.deepEqual(Array.from(doc.querySelectorAll(".lookup-definition"), (e) => e.textContent),
+      ["to remove", "a long narrow piece"]);
+  });
+});
+
+describe("binary download", () => {
+  it("does not touch responseText, which a real XHR forbids for arraybuffers", async () => {
+    (globalThis as any).Zotero.HTTP.request = async () => ({
+      status: 200,
+      response: new ArrayBuffer(2048),
+      get responseText(): string { throw new Error("InvalidStateError"); },
+    });
+    assert.equal((await fetchBinary("https://audio.test/a.mp3"))?.byteLength, 2048);
+  });
+});
+
 describe("item link", () => {
   it("is a zotero://select link, or absent when the URI is unknown", () => {
     const Z = (globalThis as any).Zotero;
@@ -108,7 +149,7 @@ describe("addWordCard", () => {
     const { res, fields } = await write({ wordwise_back: "Back" }, false);
     assert.ok(res.added, res.message);
     assert.equal(dom(fields.Back).querySelector(".audio-button-container"), null);
-    assert.match(res.message, /audio unavailable/);
+    assert.match(res.warning ?? "", /audio unavailable: HTTP 404/);
   });
 
   it("keeps the plain audio field behaviour and ignores unmapped fields", async () => {
