@@ -1,5 +1,7 @@
 # zotero-pick2anki
 
+> English fork of [soyami/zotero-pick2anki](https://github.com/soyami/zotero-pick2anki).
+
 > **Zotero 划词词典插件**：在内置 PDF / EPub 阅读器里选中英文单词或短语 → 5 个在线词典源聚合释义 → 一键通过 AnkiConnect 写入 Anki 生词卡（原句就是你在文献里选中的那句话）。
 
 <details>

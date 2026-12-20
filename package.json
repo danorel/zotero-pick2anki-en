@@ -1,21 +1,21 @@
 {
-  "name": "zotero-pick2anki",
+  "name": "zotero-pick2anki-en",
   "type": "module",
   "version": "1.0.6",
-  "description": "Zotero 划词词典插件：PDF/EPub 阅读器里选中英文单词 → 5 个在线词典源聚合释义 → 一键通过 AnkiConnect 写入 Anki 生词卡",
+  "description": "Zotero dictionary plugin: select an English word in the PDF/EPUB reader, read English definitions, and add an Anki card via AnkiConnect",
   "config": {
-    "addonName": "Pick2anki",
-    "addonID": "zoteropick2anki@soyami.github.io",
+    "addonName": "Pick2anki EN",
+    "addonID": "zoteropick2anki-en@danorel.github.io",
     "addonRef": "zoteropick2anki",
     "addonInstance": "ZoteroPick2anki",
     "prefsPrefix": "extensions.zotero.zoteropick2anki"
   },
-  "homepage": "https://github.com/soyami/zotero-pick2anki",
+  "homepage": "https://github.com/danorel/zotero-pick2anki-en",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/soyami/zotero-pick2anki.git"
+    "url": "git+https://github.com/danorel/zotero-pick2anki-en.git"
   },
-  "author": "soyami",
+  "author": "danorel",
   "license": "MIT",
   "scripts": {
     "build": "npm run typecheck && zotero-plugin build",
