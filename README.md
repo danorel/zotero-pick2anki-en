@@ -22,7 +22,7 @@ Disable or remove the upstream plugin before installing this one: both use the s
 
 1. Get `zotero-pick2anki-en.xpi` (build it as below; it lands in `.scaffold/build/`).
 2. In Zotero: **Tools → Plugins → gear icon → Install Plugin From File…** and choose the `.xpi`.
-3. Restart Zotero, then open **Settings → Pick2anki**.
+3. Restart Zotero, then open **Settings → Pick2anki EN**.
 
 ### Build from source
 
@@ -42,13 +42,13 @@ npm run icons     # regenerate the icons
 
 Select an English word or short phrase (up to 5 words or 60 characters) in the reader. The popup shows part of speech, definitions and examples from the first two dictionaries that return a result. In manual trigger mode, click **🔍 Look up** first.
 
-In **Settings → Pick2anki** you can drag dictionaries to reorder them, disable one, and test connectivity.
+In **Settings → Pick2anki EN** you can drag dictionaries to reorder them, disable one, and test connectivity.
 
 ### Add an Anki card
 
 1. Install Anki desktop and the AnkiConnect add-on (code `2055492159`).
 2. Optionally import `Pick2anki-Anki-template.apkg`, a note type with the fields listed below.
-3. In **Settings → Pick2anki → Anki cards**, enable cards, click **Connect and load**, then pick the deck, the note type and a field for each content.
+3. In **Settings → Pick2anki EN → Anki cards**, enable cards, click **Connect and load**, then pick the deck, the note type and a field for each content.
 4. Select a word and click **➕ Anki**. The button shows ⏳, then ✔ (added) or ↺ (already exists).
 
 | Content | Template field | What is written |
@@ -76,7 +76,7 @@ Progress is shown in the bottom-right corner of the reader. The annotation gets 
 
 ### Wordwise note type
 
-For an existing "Wordwise" note type, paste this into **Settings → Pick2anki → Import / backup**, then enable Anki cards and pick a deck:
+For an existing "Wordwise" note type, paste this into **Settings → Pick2anki EN → Import / backup**, then enable Anki cards and pick a deck:
 
 ```json
 {"ankiNoteType":"Wordwise","ankiFieldMap":{"word":"Word","context":"Context","wordwise_front":"FrontContext","wordwise_back":"Back","wordwise_back_def_only":"BackDefOnly","wordwise_reverse":"Reverse"}}

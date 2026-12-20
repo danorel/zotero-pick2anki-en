@@ -75,8 +75,8 @@ export async function addAnnotationCard(
     return fail("Highlight a word or short phrase (up to 3 words), or put the word first in the comment");
   }
   const settings = getSettings();
-  if (!settings.ankiEnabled) return fail("Anki cards are disabled: Settings → Pick2anki → Anki cards");
-  if ((settings.onlineDictSources || []).length === 0) return fail("No dictionary enabled in Settings → Pick2anki");
+  if (!settings.ankiEnabled) return fail("Anki cards are disabled: Settings → Pick2anki EN → Anki cards");
+  if ((settings.onlineDictSources || []).length === 0) return fail("No dictionary enabled in Settings → Pick2anki EN");
   if (inFlight.has(item.key)) return fail("Already being added");
 
   inFlight.add(item.key);

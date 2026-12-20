@@ -237,7 +237,7 @@ async function runLookup(state: PopupState, settings: Pick2ankiSettings): Promis
   setMessage(state, "");
   const sources = settings.onlineDictSources || [];
   if (sources.length === 0) {
-    state.dictEl.textContent = "No dictionary enabled. Enable one in Settings → Pick2anki → Online dictionary lookup";
+    state.dictEl.textContent = "No dictionary enabled. Enable one in Settings → Pick2anki EN → Online dictionary lookup";
     return;
   }
   const bundle = await lookupWordOnline(state.word, sources);
@@ -259,9 +259,9 @@ async function addSelectionToAnki(state: PopupState, settings: Pick2ankiSettings
   const word = state.word.trim();
   if (!word) { setMessage(state, "Select a word or phrase first", true); return; }
   if (!canUseOnlineDict(word)) { setMessage(state, "Only English words or phrases can be added to Anki", true); return; }
-  if (!settings.ankiEnabled) { setMessage(state, "Anki cards are disabled: Settings → Pick2anki → Anki cards", true); return; }
+  if (!settings.ankiEnabled) { setMessage(state, "Anki cards are disabled: Settings → Pick2anki EN → Anki cards", true); return; }
   if (!settings.ankiDeck || !settings.ankiNoteType) { setMessage(state, "Choose a target deck and note type in settings first", true); return; }
-  if ((settings.onlineDictSources || []).length === 0) { setMessage(state, "No dictionary enabled: Settings → Pick2anki → Online dictionary lookup", true); return; }
+  if ((settings.onlineDictSources || []).length === 0) { setMessage(state, "No dictionary enabled: Settings → Pick2anki EN → Online dictionary lookup", true); return; }
 
   state.adding = true;
   setAnkiButton(state, "busy", "Preparing…");
