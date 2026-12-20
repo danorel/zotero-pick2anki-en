@@ -18,11 +18,13 @@ export type AnkiFieldSource =
   | "examples"    // examples
   | "extra"       // extra information (forms, collocations)
   | "audio"       // audio file (Anki media collection)
-  | "source";     // dictionary links + item link
+  | "source"      // dictionary links + item link
+  | "wordwise_front"  // styled front for the Wordwise note type
+  | "wordwise_back";  // styled back for the Wordwise note type
 
 export const ANKI_FIELD_SOURCES: AnkiFieldSource[] = [
   "word", "context", "phonetic", "def_single", "def_all",
-  "examples", "extra", "audio", "source",
+  "examples", "extra", "audio", "source", "wordwise_front", "wordwise_back",
 ];
 
 export const ANKI_SOURCE_LABELS: Record<AnkiFieldSource, string> = {
@@ -35,6 +37,8 @@ export const ANKI_SOURCE_LABELS: Record<AnkiFieldSource, string> = {
   extra: "Extra information",
   audio: "Audio file",
   source: "Source",
+  wordwise_front: "Wordwise card front (HTML)",
+  wordwise_back: "Wordwise card back (HTML)",
 };
 
 /** Example field name for each content source */
@@ -48,6 +52,8 @@ export const ANKI_SOURCE_PLACEHOLDERS: Record<AnkiFieldSource, string> = {
   extra: "e.g. Extra",
   audio: "e.g. Sound",
   source: "e.g. Source",
+  wordwise_front: "e.g. FrontContext",
+  wordwise_back: "e.g. Back",
 };
 
 // ============ Plugin settings (dictionary lookup + Anki cards) ============

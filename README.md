@@ -65,6 +65,16 @@ In **Settings → Pick2anki** you can drag dictionaries to reorder them, disable
 
 An empty mapping means the content is not written. Several contents may share one field.
 
+### Wordwise note type
+
+For an existing "Wordwise" note type, paste this into **Settings → Pick2anki → Import / backup**, then enable Anki cards and pick a deck:
+
+```json
+{"ankiNoteType":"Wordwise","ankiFieldMap":{"word":"Word","context":"Context","wordwise_front":"FrontContext","wordwise_back":"Back"}}
+```
+
+The front shows the sentence with the word highlighted; the back shows pronunciation with audio, up to three definitions, the context with a link to the Zotero item, and up to three examples. The plugin only uses the note type's class names and never changes the note type. It also fills the first field, `Key`, as `<word>_en_english`, because Anki rejects notes whose first field is empty.
+
 ## Settings
 
 | Setting | Key | Default |

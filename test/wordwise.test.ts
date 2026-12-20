@@ -1,0 +1,111 @@
+// Offline tests of the Wordwise card HTML, with a fake AnkiConnect.
+import "./zotero-stub";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { addWordCard } from "../src/modules/anki";
+import { markWord, toSelectUri, wordwiseBack, wordwiseFront } from "../src/modules/wordwise-html";
+import { ANKI_FIELD_SOURCES, DEFAULT_SETTINGS } from "../src/modules/settings";
+import type { DictLookupBundle } from "../src/modules/dict-types";
+
+const bundle = (meaning: string, extra: object = {}): DictLookupBundle => ({
+  word: "strip",
+  sources: [
+    { id: "cambridge", name: "Cambridge", url: "u", ok: false, error: "no result" },
+    { id: "oxford", name: "Oxford", url: "u", ok: true, result: {
+      word: "strip", source: "Oxford", definitions: [{ meaning, pos: "verb" }], ...extra,
+    } },
+  ],
+});
+const dom = (html: string) => new JSDOM(html).window.document;
+
+describe("markup", () => {
+  it("keeps scraped markup inert", () => {
+    const evil = '<script>alert(1)</script><img src=x onerror=alert(1)>';
+    const doc = dom(wordwiseBack(
+      { word: "strip", contextSentence: `We strip ${evil}`, cite: evil, note: { name: evil, uri: "javascript:alert(1)" } },
+      bundle(evil, { phonetic: evil, examples: [{ en: evil }] }),
+      "[sound:a.mp3]",
+    ));
+    assert.equal(doc.querySelectorAll("script, img, a, [onerror]").length, 0);
+    assert.match(doc.querySelector(".lookup-definition")!.textContent!, /<script>/);
+  });
+
+  it("highlights the word and its inflections after escaping", () => {
+    assert.equal(markWord("Strip <b> & stripping, stripped", "strip"),
+      "<mark>Strip</mark> &lt;b&gt; &amp; stripping, stripped");
+    assert.equal(markWord("It strips text", "strip"), "It <mark>strips</mark> text");
+    assert.equal(markWord("cata lyses it", "catalyses"), "<mark>cata lyses</mark> it");
+  });
+
+  it("shows the sentence on the front, or only the word", () => {
+    assert.equal(dom(wordwiseFront({ word: "strip", contextSentence: "We strip text." }))
+      .querySelector(".wordwise-auto .card-front .context-text mark")!.textContent, "strip");
+    const bare = dom(wordwiseFront({ word: "strip", contextSentence: "strip" }));
+    assert.equal(bare.querySelector(".word-only .target-word")!.textContent, "strip");
+    assert.equal(bare.querySelector(".context-container"), null);
+  });
+
+  it("omits empty blocks", () => {
+    const doc = dom(wordwiseBack({ word: "strip", contextSentence: "strip" }, bundle("to remove")));
+    assert.equal(doc.querySelector(".lookup-context, .lookup-examples, .lookup-pronunciation, .audio-button-container"), null);
+    const empty = Array.from(doc.body.querySelectorAll("*")).filter((e) => !e.textContent!.trim());
+    assert.deepEqual(empty, []);
+  });
+
+  it("marks acronyms and links the Zotero item", () => {
+    const doc = dom(wordwiseBack(
+      { word: "LLM", cite: "Title · Doe", note: { name: "Title", uri: "http://zotero.org/users/local/ab/items/K1" } }, null));
+    assert.ok(doc.querySelector(".lookup-word.is-acronym"));
+    assert.equal(doc.querySelector(".lookup-note a")!.getAttribute("href"), "zotero://select/library/items/K1");
+    assert.equal(toSelectUri("http://zotero.org/groups/7/items/K2"), "zotero://select/groups/7/items/K2");
+    assert.equal(toSelectUri("https://example.com/items/K2"), "");
+  });
+});
+
+describe("addWordCard", () => {
+  async function write(map: Record<string, string>, audio: boolean) {
+    let fields: Record<string, string> = {};
+    const http = (globalThis as any).Zotero.HTTP;
+    http.request = async (_m: string, url: string, o: { body?: string }) => {
+      if (url.includes("audio.test")) {
+        const mp3 = new Uint8Array(2048);
+        mp3.set([0x49, 0x44, 0x33]);
+        return { status: audio ? 200 : 404, response: mp3.buffer };
+      }
+      const { action, params } = JSON.parse(o.body as string);
+      if (action === "addNote") fields = params.note.fields;
+      const result = action === "modelFieldNames" ? ["Key", "Word", "Context", "FrontContext", "Back", "Audio"] : 1;
+      return { status: 200, responseText: JSON.stringify({ result, error: null }) };
+    };
+    const res = await addWordCard(
+      { ...DEFAULT_SETTINGS, ankiEnabled: true, ankiDeck: "d", ankiNoteType: "Wordwise", ankiDup: "add", ankiFieldMap: map },
+      { word: "Strip", contextSentence: "We strip text.", bundle: bundle("to remove", { audioUrl: "https://audio.test/a.mp3" }) },
+    );
+    return { res, fields };
+  }
+
+  it("embeds the audio in the back and fills the Key field", async () => {
+    const { res, fields } = await write({ word: "Word", wordwise_front: "FrontContext", wordwise_back: "Back" }, true);
+    assert.ok(res.added, res.message);
+    assert.equal(fields.Key, "strip_en_english");
+    assert.match(dom(fields.Back).querySelector(".audio-button-anki")!.textContent!, /^\[sound:p2a-strip-\w+\.mp3\]$/);
+  });
+
+  it("writes the card without audio when the download fails", async () => {
+    const { res, fields } = await write({ wordwise_back: "Back" }, false);
+    assert.ok(res.added, res.message);
+    assert.equal(dom(fields.Back).querySelector(".audio-button-container"), null);
+    assert.match(res.message, /audio unavailable/);
+  });
+
+  it("keeps the plain audio field behaviour and ignores unmapped fields", async () => {
+    const { fields } = await write({ word: "Word", audio: "Audio" }, true);
+    assert.match(fields.Audio, /^\[sound:.+\.mp3\]$/);
+    assert.deepEqual(Object.keys(fields).sort(), ["Audio", "Word"]);
+  });
+
+  it("offers both new sources", () => {
+    assert.ok(ANKI_FIELD_SOURCES.includes("wordwise_front") && ANKI_FIELD_SOURCES.includes("wordwise_back"));
+  });
+});

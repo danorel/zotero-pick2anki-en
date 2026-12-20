@@ -45,6 +45,8 @@ const ANKI_SOURCE_DESC: Record<AnkiFieldSource, string> = {
   extra: "Word forms / collocations",
   audio: "Pronunciation stored in the Anki media collection (dictionary audio first; Edge TTS off by default)",
   source: "Dictionary page links + the item's zotero:// link + citation (authors/year)",
+  wordwise_front: "Styled front for the Wordwise note type: the sentence with the word highlighted",
+  wordwise_back: "Styled back for the Wordwise note type: pronunciation with audio, definitions, context, examples",
 };
 
 /** Pane runtime state (cached Anki metadata) */

@@ -18,6 +18,7 @@ import { edgeSynth, EDGE_VOICES } from "./edge-tts";
 import { fetchBinary as httpFetchBinary, request } from "./http";
 import { bytesToBase64 } from "./env";
 import { sha256Hex } from "./sha256";
+import { wordwiseBack, wordwiseFront, wordwiseKey } from "./wordwise-html";
 
 // ---------- JSON-RPC ----------
 interface AnkiEnvelope<T> { result?: T; error?: string }
@@ -97,8 +98,15 @@ function firstPlainExample(bundle: DictLookupBundle | null): string {
 }
 
 /** Field content is safe HTML (text escaped, dictionary data rendered with inline styles) */
-function buildFieldContent(src: AnkiFieldSource, input: CardInput, bundle: DictLookupBundle | null): string {
+function buildFieldContent(
+  src: AnkiFieldSource,
+  input: CardInput,
+  bundle: DictLookupBundle | null,
+  audioRef: string,
+): string {
   switch (src) {
+    case "wordwise_front": return wordwiseFront(input);
+    case "wordwise_back": return wordwiseBack(input, bundle, audioRef);
     case "word": return escHtml(input.word.trim());
     case "phonetic": return escHtml(bundlePhoneticText(bundle));
     case "def_single": return bundle ? singleDefHtml(bundle) : "";
@@ -232,40 +240,33 @@ export async function addWordCard(
   const missingWarn = missing.length > 0 ? ` (ignored fields not in the note type: ${missing.join(", ")})` : "";
 
   const bundle = input.bundle && dictHasContent(input.bundle) ? input.bundle : null;
-  // Several sources may map to one field: contents are joined in source order, audio last
-  const fieldParts = new Map<string, string[]>();
-  const audioFields: string[] = [];
-  for (const [field, src] of pairs) {
-    if (src === "audio") {
-      if (!audioFields.includes(field)) audioFields.push(field);
-      continue;
-    }
-    const content = buildFieldContent(src, input, bundle);
-    if (!content) continue;
-    const arr = fieldParts.get(field) ?? [];
-    arr.push(content);
-    fieldParts.set(field, arr);
+  // audio comes first: the Wordwise back embeds the [sound:] reference in its HTML
+  let audioRef = "";
+  let audioWarn = "";
+  if (pairs.some(([, src]) => src === "audio" || src === "wordwise_back")) {
+    onProgress?.("Audio…");
+    audioRef = (await storeAudio(s, input))?.audioRef ?? "";
+    if (!audioRef) audioWarn = " (audio unavailable, card written without it)";
   }
 
-  // audio: store in the media collection first
-  let audioWarn = "";
-  if (audioFields.length > 0) {
-    onProgress?.("Audio…");
-    const media = await storeAudio(s, input);
-    if (media) {
-      for (const f of audioFields) {
-        const arr = fieldParts.get(f) ?? [];
-        arr.push(media.audioRef);
-        fieldParts.set(f, arr);
-      }
-    } else {
-      audioWarn = " (audio unavailable, audio field skipped)";
-    }
+  // Several sources may map to one field: contents are joined in source order, audio last
+  const fieldParts = new Map<string, string[]>();
+  const add = (field: string, content: string): void => {
+    if (content) fieldParts.set(field, [...(fieldParts.get(field) ?? []), content]);
+  };
+  const audioFields = new Set<string>();
+  for (const [field, src] of pairs) {
+    if (src === "audio") audioFields.add(field);
+    else add(field, buildFieldContent(src, input, bundle, audioRef));
   }
+  for (const field of audioFields) add(field, audioRef);
   const contents: Record<string, string> = {};
   // light spacing between merged contents (fields are HTML)
   const JOIN = '<div style="height:6px"></div>';
   for (const [field, parts] of fieldParts) contents[field] = parts.join(JOIN);
+  // Anki rejects a note with an empty first field; Wordwise's is "Key", which has no content source
+  const usesWordwise = pairs.some(([, src]) => src === "wordwise_front" || src === "wordwise_back");
+  if (usesWordwise && fieldsList[0] === "Key" && !contents.Key) contents.Key = wordwiseKey(input.word);
 
   // duplicates
   const tags = (s.ankiTags || "").split(/[,;\s]+/).filter(Boolean);
