@@ -4,7 +4,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { addWordCard } from "../src/modules/anki";
-import { markWord, toSelectUri, wordwiseBack, wordwiseFront } from "../src/modules/wordwise-html";
+import { getItemContext, toSelectUri } from "../src/modules/item-context";
+import { markWord, wordwiseBack, wordwiseFront } from "../src/modules/wordwise-html";
 import { ANKI_FIELD_SOURCES, DEFAULT_SETTINGS } from "../src/modules/settings";
 import type { DictLookupBundle } from "../src/modules/dict-types";
 
@@ -60,6 +61,17 @@ describe("markup", () => {
     assert.equal(doc.querySelector(".lookup-note a")!.getAttribute("href"), "zotero://select/library/items/K1");
     assert.equal(toSelectUri("http://zotero.org/groups/7/items/K2"), "zotero://select/groups/7/items/K2");
     assert.equal(toSelectUri("https://example.com/items/K2"), "");
+  });
+});
+
+describe("item link", () => {
+  it("is a zotero://select link, or absent when the URI is unknown", () => {
+    const Z = (globalThis as any).Zotero;
+    Z.Items.get = () => ({ getField: () => "Title", getCreators: () => [] });
+    Z.URI.getItemURI = () => "http://zotero.org/users/123/items/ABCD1234";
+    assert.equal(getItemContext(1)?.uri, "zotero://select/library/items/ABCD1234");
+    Z.URI.getItemURI = () => "https://example.com/x";
+    assert.equal(getItemContext(1)?.uri, undefined);
   });
 });
 

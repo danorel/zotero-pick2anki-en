@@ -2,6 +2,7 @@
 // user's note type. Dictionary text comes from third-party pages, so every piece is escaped.
 import { escHtml } from "./dict-html";
 import type { DictLookupBundle } from "./dict-types";
+import { toSelectUri } from "./item-context";
 import { posPretty } from "./dict-utils";
 import { findAllTerms } from "./sentence";
 
@@ -42,13 +43,6 @@ export function markWord(text: string, word: string): string {
 function sentenceOf(input: WordwiseInput): string {
   const s = (input.contextSentence || "").trim();
   return s.toLowerCase() === input.word.trim().toLowerCase() ? "" : s;
-}
-
-/** zotero://select link for an item URI (Zotero.URI gives http://zotero.org/…); "" if unknown */
-export function toSelectUri(uri: string): string {
-  if (uri.startsWith("zotero://")) return uri;
-  const m = /^https?:\/\/zotero\.org\/(?:users\/(?:local\/)?[^/]+|(groups\/\d+))\/items\/([A-Z0-9]+)$/i.exec(uri);
-  return m ? `zotero://select/${m[1] || "library"}/items/${m[2]}` : "";
 }
 
 export function wordwiseFront(input: WordwiseInput): string {

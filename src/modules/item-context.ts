@@ -38,6 +38,13 @@ function yearOf(dateStr: string): string {
   return m ? m[1] : "";
 }
 
+/** zotero://select link for an item URI (Zotero.URI gives http://zotero.org/…); "" if unknown */
+export function toSelectUri(uri: string): string {
+  if (uri.startsWith("zotero://")) return uri;
+  const m = /^https?:\/\/zotero\.org\/(?:users\/(?:local\/)?[^/]+|(groups\/\d+))\/items\/([A-Z0-9]+)$/i.exec(uri);
+  return m ? `zotero://select/${m[1] || "library"}/items/${m[2]}` : "";
+}
+
 /** Build the context from an item ID (attachment or top-level item) */
 export function getItemContext(itemID: number | undefined): ItemContext | null {
   if (!itemID) return null;
@@ -64,7 +71,7 @@ export function getItemContext(itemID: number | undefined): ItemContext | null {
   if (authors) citeParts.push(authors);
   if (year) citeParts.push(`(${year})`);
   if (journal) citeParts.push(quote(journal));
-  const uri = safe(() => (Z.URI?.getItemURI ? String(Z.URI.getItemURI(top)) : ""), "");
+  const uri = toSelectUri(safe(() => (Z.URI?.getItemURI ? String(Z.URI.getItemURI(top)) : ""), ""));
 
   return {
     itemID: safe(() => Number(top.id), undefined as unknown as number),
