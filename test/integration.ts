@@ -468,7 +468,8 @@ async function main(): Promise<void> {
   check("牌组内新增 1 张卡片", after.length === before.length + 1, `${before.length} → ${after.length}`);
 
   let created: number[] = [];
-  let mediaBefore: string[] = [];
+  // Only media created by this run is deleted: the user may own real p2a-* files.
+  const mediaExisting = new Set(await ankiInvoke<string[]>("getMediaFilesNames", { pattern: "p2a-*" }, ANKI_URL));
   if (after.length > 0) {
     const notes = await ankiInvoke<Array<{ noteId: number; modelName: string; tags: string[]; fields: Record<string, { value: string }> }>>(
       "notesInfo", { notes: after }, ANKI_URL);
@@ -505,7 +506,6 @@ async function main(): Promise<void> {
 
     const mediaAfter = await ankiInvoke<string[]>("getMediaFilesNames", { pattern: "p2a-*" }, ANKI_URL);
     info(`媒体库 p2a-* 文件：${mediaAfter.length} 个${mediaAfter.length ? "（" + mediaAfter.slice(0, 3).join(", ") + "）" : ""}`);
-    mediaBefore = mediaAfter;
 
     // 重复卡处理：同一张卡再写一次（ankiDup="add" 时应允许重复；换成 skip 时应跳过）
     settings.ankiDup = "skip";
@@ -595,7 +595,8 @@ async function main(): Promise<void> {
   const remaining = await ankiInvoke<number[]>("findNotes", { query: `deck:"${TEST_DECK}"` }, ANKI_URL);
   created = Array.from(new Set([...created, ...remaining.filter((id) => !before.includes(id))]));
   if (created.length > 0) await ankiInvoke("deleteNotes", { notes: created }, ANKI_URL);
-  for (const f of mediaBefore) {
+  const mediaNow = await ankiInvoke<string[]>("getMediaFilesNames", { pattern: "p2a-*" }, ANKI_URL);
+  for (const f of mediaNow.filter((name) => !mediaExisting.has(name))) {
     await ankiInvoke("deleteMediaFile", { filename: f }, ANKI_URL).catch(() => undefined);
   }
   await ankiInvoke("deleteDecks", { decks: [TEST_DECK], cardsToo: true }, ANKI_URL);
