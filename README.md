@@ -65,6 +65,15 @@ In **Settings → Pick2anki** you can drag dictionaries to reorder them, disable
 
 An empty mapping means the content is not written. Several contents may share one field.
 
+### From an existing highlight
+
+Right-click a highlight or underline (on the page or in the sidebar, or use its "…" button) and choose **Add to Anki**.
+
+- Up to 3 words highlighted: that is the word. The sentence is taken from the PDF page; in EPUB and web snapshots, or when the highlight cannot be located, the card front shows the word only.
+- A longer highlight: put the word first in the annotation comment. The highlighted text becomes the sentence.
+
+The annotation gets the tag `anki` once the card is written, and tagged annotations are skipped. Remove the tag to add it again.
+
 ### Wordwise note type
 
 For an existing "Wordwise" note type, paste this into **Settings → Pick2anki → Import / backup**, then enable Anki cards and pick a deck:

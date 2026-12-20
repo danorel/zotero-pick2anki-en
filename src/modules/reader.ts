@@ -11,6 +11,7 @@ import { renderBundleInto } from "./dict-render";
 import { getSettings } from "./settings-store";
 import type { Pick2ankiSettings } from "./settings";
 import { addWordCard } from "./anki";
+import { onAnnotationContextMenu } from "./annotation-card";
 import type { CardInput } from "./anki";
 import { getReaderItemContext } from "./item-context";
 import type { ItemContext } from "./item-context";
@@ -55,24 +56,27 @@ export function registerReaderHandlers(): () => void {
     log("This Zotero version has no Reader.registerEventListener; the selection popup needs Zotero 7+");
     return () => { /* nothing to unregister */ };
   }
-  const type = "renderTextSelectionPopup";
-  const handler = (event: ReaderSelectionEvent) => {
-    try {
-      onRenderSelectionPopup(event);
-    } catch (e) {
-      log("Failed to render the selection popup: " + (e instanceof Error ? e.message : String(e)));
-    }
-  };
-  // Passing the plugin ID lets Zotero unregister the listener when the plugin is removed.
+  // Passing the plugin ID lets Zotero unregister the listeners when the plugin is removed.
   // Do not call Zotero.Reader.unregisterEventListener: in Zotero 7/8/9 its filter is inverted
   // (it removes other plugins' listeners), fixed only in 10.0. Rely on the pluginID cleanup.
-  try {
-    Z.Reader.registerEventListener(type, handler, config.addonID);
-    log(`Selection listener registered: ${type} (plugin ID ${config.addonID})`);
-  } catch (e) {
-    Z.Reader.registerEventListener(type, handler);
-    log(`Selection listener registered (old signature, no pluginID): ${type} ${e instanceof Error ? e.message : ""}`);
-  }
+  const register = <E>(type: string, onEvent: (event: E) => void): void => {
+    const handler = (event: E) => {
+      try {
+        onEvent(event);
+      } catch (e) {
+        log(`Reader handler ${type} failed: ` + (e instanceof Error ? e.message : String(e)));
+      }
+    };
+    try {
+      Z.Reader.registerEventListener(type, handler, config.addonID);
+      log(`Reader listener registered: ${type} (plugin ID ${config.addonID})`);
+    } catch (e) {
+      Z.Reader.registerEventListener(type, handler);
+      log(`Reader listener registered (old signature, no pluginID): ${type} ${e instanceof Error ? e.message : ""}`);
+    }
+  };
+  register("renderTextSelectionPopup", onRenderSelectionPopup);
+  register("createAnnotationContextMenu", onAnnotationContextMenu);
   return () => {
     // Zotero cleans up by pluginID (see above)
   };

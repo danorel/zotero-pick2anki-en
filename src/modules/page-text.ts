@@ -250,6 +250,8 @@ export interface PageSentenceResult {
   sentence: string;
   /** method and layer used, for logs */
   detail: string;
+  /** how the occurrence was chosen (text layer only) */
+  by?: string;
 }
 
 /**
@@ -272,6 +274,7 @@ export function extractPageSentence(
     const sentence = found ? sentenceAround(layer.spaced, found.index, found.length, maxLen) : "";
     return {
       sentence,
+      by: found?.by,
       detail: found
         ? `${hit.how} / ${layer.chunks} chunks / matched by ${found.by}`
         : `${hit.how} / ${layer.chunks} chunks / "${target}" not found in the text layer`,

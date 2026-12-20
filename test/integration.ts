@@ -331,8 +331,8 @@ async function main(): Promise<void> {
   prefs.set("extensions.zotero.zoteropick2anki.triggerMode", "ctrl"); // manual mode: no network
   prefs.set("extensions.zotero.zoteropick2anki.popupMaxHeight", 260);
   registerReaderHandlers();
-  check("reader listener registered with the plugin ID", listeners.length === 1 && listeners[0].type === "renderTextSelectionPopup"
-    && listeners[0].pluginID === "zoteropick2anki-en@danorel.github.io", JSON.stringify(listeners.map((l) => l.type)));
+  check("reader listener registered with the plugin ID", listeners.map((l) => l.type).join() === "renderTextSelectionPopup,createAnnotationContextMenu"
+    && listeners.every((l) => l.pluginID === "zoteropick2anki-en@danorel.github.io"), JSON.stringify(listeners.map((l) => l.type)));
 
   // fake host popup with a max-width
   const popupHost = doc.createElement("div");
