@@ -236,23 +236,23 @@ async function main(): Promise<void> {
     check("text layer chunk count (4)", !!layerText && layerText.chunks === 4,
       layerText ? `${layerText.chunks} chunks: ${layerText.spaced.slice(0, 60)}…` : "none");
 
-    const s1 = extractPageSentence(fake.readerDoc, "catalyses", 0);
+    const s1 = extractPageSentence(fake.readerDoc, "catalyses", { pageIndex: 0 });
     check("a word split across spans still yields the sentence (cata | lyses)",
       !!s1 && s1.sentence === "The enzyme cata lyses the transfer of methyl groups",
       s1 ? `${s1.detail} → ${s1.sentence}` : "null");
-    const s2 = extractPageSentence(fake.readerDoc, "regulation", 0);
+    const s2 = extractPageSentence(fake.readerDoc, "regulation", { pageIndex: 0 });
     check("an ordinary word yields its sentence", !!s2 && s2.sentence === "Epigenetic regulation is a fundamental process.",
       s2 ? s2.sentence : "null");
-    const s3 = extractPageSentence(fake.readerDoc, "Nothing", 1);
+    const s3 = extractPageSentence(fake.readerDoc, "Nothing", { pageIndex: 1 });
     check("pageIndex selects page 2", !!s3 && s3.sentence === "Nothing interesting here.", s3 ? s3.sentence : "null");
-    const s4 = extractPageSentence(fake.readerDoc, "Nothing", 0);
+    const s4 = extractPageSentence(fake.readerDoc, "Nothing", { pageIndex: 0 });
     check("a word absent from the page yields an empty sentence", !!s4 && s4.sentence === "", s4 ? s4.detail : "null");
 
     const bareDoc = jsdom.window.document.implementation.createHTMLDocument("bare");
     check("returns null without .textLayer (EPUB etc.)", findTextLayer(bareDoc, 0) === null);
     check("extractPageSentence does not throw without a text layer",
       (() => {
-        const r = extractPageSentence(bareDoc, "word", 0);
+        const r = extractPageSentence(bareDoc, "word", { pageIndex: 0 });
         return r !== null && r.sentence === "";
       })());
 

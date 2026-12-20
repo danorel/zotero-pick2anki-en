@@ -59,6 +59,20 @@ export function findTerm(text: string, term: string): { index: number; length: n
   return null;
 }
 
+/**
+ * Every occurrence of a term, tolerating whitespace inside it (split spans).
+ * Whole-word matches win; partial-word matches are returned only if there is no whole one.
+ */
+export function findAllTerms(text: string, term: string): Array<{ index: number; length: number }> {
+  const t = term.replace(/\s+/g, "");
+  if (!text || !t) return [];
+  const re = new RegExp(t.split("").map(escRe).join("\\s*"), "gi");
+  const all = Array.from(text.matchAll(re), (m) => ({ index: m.index, length: m[0].length }));
+  const isLetter = (ch: string | undefined): boolean => !!ch && /\p{L}/u.test(ch);
+  const whole = all.filter((h) => !isLetter(text[h.index - 1]) && !isLetter(text[h.index + h.length]));
+  return whole.length > 0 ? whole : all;
+}
+
 /** The sentence containing [index, index+length), cropped around the hit with ellipses if long */
 export function sentenceAround(text: string, index: number, length: number, maxLen = 220): string {
   if (!text) return "";
@@ -68,9 +82,9 @@ export function sentenceAround(text: string, index: number, length: number, maxL
   let out = hit ? text.slice(hit.start, hit.end) : text.slice(index, index + Math.max(length, 120));
   out = out.replace(/\s+/g, " ").trim();
   if (out.length > maxLen) {
-    const matched = text.slice(index, index + length);
-    const rel = out.toLowerCase().indexOf(matched.toLowerCase());
-    const start = Math.max(0, (rel > 0 ? rel : 0) - Math.floor(Math.max(0, maxLen - length) / 2));
+    // position of this hit (not the first occurrence of the word) inside the normalised sentence
+    const rel = hit ? text.slice(hit.start, index).replace(/\s+/g, " ").length : 0;
+    const start = Math.max(0, rel - Math.floor(Math.max(0, maxLen - length) / 2));
     out = (start > 0 ? "…" : "") + out.slice(start, start + maxLen) + (start + maxLen < out.length ? "…" : "");
   }
   return out;

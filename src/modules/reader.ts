@@ -15,6 +15,7 @@ import type { CardInput } from "./anki";
 import { getReaderItemContext } from "./item-context";
 import type { ItemContext } from "./item-context";
 import { extractPageSentence } from "./page-text";
+import type { SelectionPosition } from "./page-text";
 import { sentenceContains } from "./sentence";
 import { div, el, empty } from "./zdom";
 import { log } from "./env";
@@ -170,7 +171,7 @@ function createPopup(doc: Document, word: string, event: ReaderSelectionEvent, s
   };
 
   // sentence + citation (no network needed), used when writing the card
-  state.sentence = resolveSentence(doc, word, settings, readPageIndex(event));
+  state.sentence = resolveSentence(doc, word, settings, readPosition(event));
   state.itemCtx = getReaderItemContext(event.reader);
 
   // button row
@@ -339,10 +340,9 @@ function readReaderType(reader: any): string {
   }
 }
 
-/** annotation.position.pageIndex (0-based; EPUB uses a CFI and has none) */
-function readPageIndex(event: ReaderSelectionEvent): number | undefined {
-  const pos = (event.params?.annotation as { position?: { pageIndex?: number } } | undefined)?.position;
-  return typeof pos?.pageIndex === "number" ? pos.pageIndex : undefined;
+/** annotation.position (0-based pageIndex + rects; EPUB uses a CFI and has neither) */
+function readPosition(event: ReaderSelectionEvent): SelectionPosition | undefined {
+  return (event.params?.annotation as { position?: SelectionPosition } | undefined)?.position;
 }
 
 /**
@@ -353,13 +353,13 @@ function resolveSentence(
   doc: Document,
   word: string,
   settings: Pick2ankiSettings,
-  pageIndex?: number,
+  position?: SelectionPosition,
 ): string {
   if (!settings.sentenceExpand) return word;
   try {
-    const res = extractPageSentence(doc, word, pageIndex, 220);
+    const res = extractPageSentence(doc, word, position, 220);
     if (!res) {
-      log(`Sentence expansion: nothing found (pageIndex=${pageIndex ?? "none"}), using the selection`);
+      log(`Sentence expansion: nothing found (pageIndex=${position?.pageIndex ?? "none"}), using the selection`);
       return word;
     }
     if (!res.sentence) {
