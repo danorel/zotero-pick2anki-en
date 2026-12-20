@@ -442,7 +442,7 @@
   line-height: 1.5;
 }
 
-.zopick2anki-prefs select,
+.zopick2anki-prefs menulist,
 .zopick2anki-prefs input[type="text"],
 .zopick2anki-prefs textarea {
   font-family: var(--font-interface);

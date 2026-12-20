@@ -170,14 +170,23 @@ function checkbox(doc: Document, checked: boolean, onChange: (v: boolean) => voi
   return input;
 }
 
-function select(doc: Document, options: Array<[string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
-  const sel = el(doc, "select");
+/** Dropdown. A XUL <menulist>, as Zotero's own panes use: the popup of an HTML <select>
+ *  does not reliably open in the XUL preferences window. */
+function select(doc: Document, options: Array<[string, string]>, value: string, onChange: (v: string) => void): Element {
+  const xul = doc as Document & { createXULElement(tag: string): Element };
+  const list = xul.createXULElement("menulist");
+  const popup = xul.createXULElement("menupopup");
   for (const [v, label] of options) {
-    sel.appendChild(el(doc, "option", { text: label, attr: { value: v } }));
+    const item = xul.createXULElement("menuitem");
+    item.setAttribute("value", v);
+    item.setAttribute("label", label);
+    popup.appendChild(item);
   }
-  sel.value = value;
-  sel.addEventListener("change", () => onChange(sel.value));
-  return sel;
+  list.appendChild(popup);
+  // the attribute (not the property) is what menulist reads when it is connected
+  list.setAttribute("value", value);
+  list.addEventListener("command", () => onChange((list as Element & { value: string }).value));
+  return list;
 }
 
 function button(doc: Document, text: string, onClick: () => void, primary = false): HTMLButtonElement {
