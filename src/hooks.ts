@@ -1,7 +1,7 @@
-// ============ 生命周期钩子（bootstrap.js 调用的入口） ============
-// onStartup  ：注册设置面板 + reader 划词监听
-// onShutdown ：注销监听、清掉 Zotero.<addonInstance>
-// onMainWindowLoad/Unload：本项目不需要往主窗口插 UI，留空即可（保留钩子便于后续扩展）
+// ============ Lifecycle hooks (called by bootstrap.js) ============
+// onStartup  : register the preference pane and the reader selection listener
+// onShutdown : unregister and remove Zotero.<addonInstance>
+// onMainWindowLoad/Unload: no main window UI, kept empty for later
 import { config } from "../package.json";
 import { log } from "./modules/env";
 import { loadSettings } from "./modules/settings-store";
@@ -10,25 +10,25 @@ import { registerReaderHandlers } from "./modules/reader";
 let unregisterReader: (() => void) | null = null;
 
 async function onStartup(): Promise<void> {
-  // 与模板一致：等 Zotero 初始化/解锁/UI 就绪后再注册，避免早期 API 不可用
+  // Wait for Zotero initialisation, unlock and UI so no API is used too early
   await Promise.all([
     Zotero.initializationPromise,
     Zotero.unlockPromise,
     Zotero.uiReadyPromise,
   ]);
 
-  // 读取一次设置：把默认值落到偏好里（about:config 中 extensions.zotero.zoteropick2anki.* 可见可改）
+  // Load settings once so defaults are written to prefs (visible in about:config)
   const settings = loadSettings();
-  log(`设置已加载：词典源 [${settings.onlineDictSources.join(", ")}]，Anki 写卡 ${settings.ankiEnabled ? "已启用" : "未启用"}`);
+  log(`Settings loaded: dictionaries [${settings.onlineDictSources.join(", ")}], Anki cards ${settings.ankiEnabled ? "enabled" : "disabled"}`);
 
   registerPrefsPane();
   unregisterReader = registerReaderHandlers();
 
   addon.data.initialized = true;
-  log(`${config.addonName} 已加载（插件 ID ${config.addonID}）`);
+  log(`${config.addonName} loaded (plugin ID ${config.addonID})`);
 }
 
-/** 注册偏好面板（中文界面；stylesheets 复用弹窗同一份 CSS） */
+/** Register the preference pane (stylesheet shared with the popup) */
 function registerPrefsPane(): void {
   try {
     Zotero.PreferencePanes.register({
@@ -38,9 +38,9 @@ function registerPrefsPane(): void {
       image: `chrome://${config.addonRef}/content/icons/favicon.png`,
       stylesheets: [rootURI + "content/zopick2anki.css"],
     });
-    log("设置面板已注册：Zotero 设置 → Pick2anki");
+    log("Preference pane registered: Zotero Settings → Pick2anki");
   } catch (e) {
-    log("设置面板注册失败：" + (e instanceof Error ? e.message : String(e)));
+    log("Failed to register preference pane: " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -48,23 +48,23 @@ function onShutdown(): void {
   try {
     unregisterReader?.();
   } catch (e) {
-    log("注销 reader 监听失败：" + (e instanceof Error ? e.message : String(e)));
+    log("Failed to unregister reader listener: " + (e instanceof Error ? e.message : String(e)));
   }
   unregisterReader = null;
   addon.data.alive = false;
   try {
-    // 摘掉挂在 Zotero 上的插件实例（与模板 onShutdown 一致）
+    // Remove the plugin instance from Zotero
     delete (Zotero as unknown as Record<string, unknown>)[config.addonInstance];
-  } catch { /* 忽略 */ }
-  log("已卸载");
+  } catch { /* ignore */ }
+  log("Unloaded");
 }
 
 async function onMainWindowLoad(_win: unknown): Promise<void> {
-  // 本项目不往主窗口注入 UI（弹窗挂在 reader 内，设置面板由 PreferencePanes 托管）
+  // No main window UI (the popup lives in the reader, the pane is managed by PreferencePanes)
 }
 
 async function onMainWindowUnload(_win: unknown): Promise<void> {
-  // 同上，无需要清理的主窗口资源
+  // Nothing to clean up
 }
 
 export default {

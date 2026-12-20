@@ -1,40 +1,40 @@
-# ============ 发布工作流 ============
-# 日常发版只有三步：改 package.json 的 version → commit/push → 打纯数字标签并推送。
-# 其余全部由本工作流完成，并在最后自检不变量。
+# ============ Release workflow ============
+# Releasing takes three steps: bump version in package.json, commit/push, push a numeric tag.
+# The workflow does the rest and checks the invariants at the end.
 #
-# 触发：
-#   · 推送纯数字标签（例如 1.0.7）
-#   · 或手动运行（Actions → Release → Run workflow）—— 只刷新 release 标签下的清单桶
+# Triggers:
+#   · pushing a numeric tag (for example 1.0.7)
+#   · or a manual run (Actions → Release → Run workflow), which only refreshes the "release" bucket
 #
-# 做的事：
-#   0) 校验：标签名必须与 package.json 的 version 一致（不一致直接失败，避免更新链接 404）
-#   1) 构建插件：npm run build → .scaffold/build/zotero-pick2anki-en.xpi 与 update.json
-#   2) 把 .xpi 作为附件挂到该标签的 Release（用户与插件市场都从这里取包）
-#   3) 维护固定的 release 标签（"更新清单桶"）：
-#      · 放 update.json —— 插件 manifest 里的 update_url 指向它，Zotero 靠它检查更新
-#      · 同时放一份 .xpi、并标记为 pre-release —— 见下方「为什么」
-#   4) 自检：latest 必须是带 .xpi 的版本 Release、清单桶必须是 pre-release，否则 job 失败
+# Steps:
+#   0) Check that the tag equals the version in package.json (otherwise update links would 404)
+#   1) Build: npm run build → .scaffold/build/zotero-pick2anki-en.xpi and update.json
+#   2) Attach the .xpi to the tag's Release (users and add-on markets download from there)
+#   3) Maintain the fixed "release" tag (the update manifest bucket):
+#      · holds update.json, which the manifest's update_url points at for update checks
+#      · also holds a copy of the .xpi and is marked pre-release (see below)
+#   4) Verify: latest is a version Release with an .xpi and the bucket is a pre-release
 #
-# 为什么清单桶要标 pre-release：
-#   GitHub 的 /releases/latest 会排除 pre-release。社区插件市场（syt2/zotero-addons-scraper）
-#   与多数抓取方都是按「latest release 里的 .xpi 资产」取包的；如果清单桶也算 latest，
-#   抓取方会在里面找不到 xpi（只有 update.json），插件就不会出现在市场里。
-#   标为 pre-release 后 latest 稳定指向真正的版本 Release；桶里再放一份 xpi 是双保险。
+# Why the bucket is a pre-release:
+#   GitHub's /releases/latest skips pre-releases. Add-on markets (syt2/zotero-addons-scraper)
+#   and most scrapers take the .xpi asset of the latest release. If the bucket counted as
+#   latest, they would find only update.json there and skip the plugin.
+#   As a pre-release it leaves latest on the real version Release.
 #
-# 标签命名：纯数字，不带 v（如 1.0.7），必须与 package.json 的 version 一致 ——
-#           update.json 里的下载地址是 .../releases/download/<version>/zotero-pick2anki-en.xpi
-#           （模板见 zotero-plugin.config.ts 的 xpiDownloadLink）。
+# Tags are numeric without "v" (for example 1.0.7) and must equal the package.json version,
+#           because update.json downloads from .../releases/download/<version>/zotero-pick2anki-en.xpi
+#           (see xpiDownloadLink in zotero-plugin.config.ts).
 name: Release
 
 on:
   push:
     tags:
-      # 纯数字版本号，如 1.0.7 / 2.1.0；不匹配 v1.0.7 这类带前缀的标签
+      # Numeric versions such as 1.0.7 or 2.1.0; prefixed tags like v1.0.7 do not match
       - "[0-9]*.[0-9]*.[0-9]*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布的标签（留空则只刷新 release 标签下的 update.json 与 xpi）"
+        description: "Tag to publish (empty: only refresh update.json and the xpi under the release tag)"
         required: false
         default: ""
 
@@ -45,16 +45,16 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
+      - name: Check out
         uses: actions/checkout@v4
 
-      - name: 准备 Node（zotero-plugin-scaffold 需要 ≥ 22.8）
+      - name: Set up Node (zotero-plugin-scaffold needs >= 22.8)
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
 
-      - name: 确定要发布的标签
+      - name: Determine the tag to publish
         id: target
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -67,39 +67,39 @@ jobs:
             echo "tag=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 自检①　标签必须与 package.json 的 version 一致
+      - name: Check 1 - tag equals package.json version
         if: steps.target.outputs.tag != ''
         env:
           TAG: ${{ steps.target.outputs.tag }}
         run: |
           version="$(node -p "require('./package.json').version")"
           if [ "$TAG" != "$version" ]; then
-            echo "::error::标签 '$TAG' 与 package.json 的 version '$version' 不一致。update.json 里的下载地址是按 version 拼出来的，不一致会导致更新链接 404。请先把 version 改成 '$TAG'（或改用标签 '$version'）再发布。"
+            echo "::error::Tag '$TAG' does not match package.json version '$version'. Download URLs in update.json are built from the version, so update links would 404. Set version to '$TAG' (or use tag '$version') and publish again."
             exit 1
           fi
-          echo "标签 = version = $version ✓"
+          echo "tag = version = $version ✓"
 
-      - name: 安装依赖
+      - name: Install dependencies
         run: npm ci
 
-      - name: 构建插件（类型检查 + 打包 .xpi）
+      - name: Build (type check + package .xpi)
         run: npm run build
 
-      - name: 把 .xpi 挂到本次标签的 Release
+      - name: Attach the .xpi to this tag's Release
         if: steps.target.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.target.outputs.tag }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "zotero-pick2anki-en 构建产物"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "zotero-pick2anki-en build"
           gh release upload "$TAG" .scaffold/build/zotero-pick2anki-en.xpi --clobber
-          echo "已上传 .xpi → Release $TAG"
+          echo "Uploaded .xpi → Release $TAG"
 
-      - name: 维护 release 标签下的清单桶（update.json + xpi，pre-release）
+      - name: Maintain the update manifest bucket (update.json + xpi, pre-release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          notes="Zotero 通过插件 manifest 的 update_url 读取此处的 update.json；此 Release 标记为 pre-release，以免抢占 GitHub 的 latest（latest 必须是带 .xpi 的版本 Release）"
+          notes="Zotero reads update.json from here through the plugin's update_url. This Release is a pre-release so it does not take over GitHub's latest (latest must be a version Release with an .xpi)."
           if gh release view release >/dev/null 2>&1; then
             gh release edit release --prerelease --title "Update manifest" --notes "$notes"
           else
@@ -107,9 +107,9 @@ jobs:
           fi
           gh release upload release .scaffold/build/update.json --clobber
           gh release upload release .scaffold/build/zotero-pick2anki-en.xpi --clobber
-          echo "已更新 release 标签：update.json + zotero-pick2anki-en.xpi（pre-release）"
+          echo "Updated release tag: update.json + zotero-pick2anki-en.xpi (pre-release)"
 
-      - name: 自检②　latest 必须是带 .xpi 的版本 Release，清单桶必须是 pre-release
+      - name: Check 2 - latest has an .xpi and the bucket is a pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -117,17 +117,17 @@ jobs:
 
           latest="$(gh api "$api/latest" --jq '.tag_name')"
           xpi_count="$(gh api "$api/latest" --jq '[.assets[] | select(.content_type == "application/x-xpinstall")] | length')"
-          echo "latest = $latest（xpi 资产数：$xpi_count）"
+          echo "latest = $latest (xpi assets: $xpi_count)"
           if [ "$xpi_count" -lt 1 ]; then
-            echo "::error::latest Release（$latest）里没有 .xpi 资产。插件市场是按「latest 里的 xpi」取包的，这样会被跳过。请检查 release 标签的 pre-release 标记是否被取消。"
+            echo "::error::The latest Release ($latest) has no .xpi asset, so add-on markets would skip it. Check that the release tag is still marked pre-release."
             exit 1
           fi
 
           prerelease="$(gh api "$api/tags/release" --jq '.prerelease')"
-          echo "release 桶 prerelease = $prerelease"
+          echo "release bucket prerelease = $prerelease"
           if [ "$prerelease" != "true" ]; then
-            echo "::error::release 清单桶不是 pre-release，它会抢占 GitHub 的 latest。"
+            echo "::error::The release bucket is not a pre-release and would take over GitHub's latest."
             exit 1
           fi
 
-          echo "自检通过：latest=$latest 带 .xpi，清单桶为 pre-release ✓"
+          echo "Checks passed: latest=$latest has an .xpi, bucket is a pre-release ✓"

@@ -1,6 +1,6 @@
-// ============ 自测运行脚本 ============
-// 1) 用 esbuild 把 test/integration.ts 打成一个 Node ESM 文件（可复用插件的 TS 源码）
-// 2) 用 node 执行，输出各项自测结果
+// ============ Test runner ============
+// 1) Bundle test/integration.ts into a Node ESM file with esbuild (reuses the plugin TS sources)
+// 2) Run it with node and print the results
 import { build } from "esbuild";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -16,9 +16,9 @@ await build({
   format: "esm",
   target: "node20",
   outfile,
-  // jsdom 作为外部依赖，由 Node 从 node_modules 解析
+  // jsdom stays external and is resolved by Node from node_modules
   external: ["jsdom"],
-  // 插件源码里把 CSS 当文本导入（reader 弹窗样式注入），这里要用同样的 loader
+  // The plugin imports CSS as text (reader style injection), so use the same loader
   loader: { ".css": "text" },
   logLevel: "warning",
 });

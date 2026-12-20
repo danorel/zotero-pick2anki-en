@@ -1,7 +1,7 @@
-// ============ 纯 TS SHA-256 ============
-// 为什么不用 WebCrypto：Edge TTS 的 Sec-MS-GEC 在拼接 URL 时同步需要哈希值，
-// crypto.subtle 是异步 API；而插件沙箱里也不保证有 crypto。纯实现零环境依赖，
-// 同时可被 anki.ts 复用来生成音频文件名（替代 Obsidian 版的 crypto.createHash("md5")）。
+// ============ Pure TS SHA-256 ============
+// WebCrypto is not used: Sec-MS-GEC needs the hash synchronously while building the URL,
+// and the sandbox may not have crypto at all. Also used by anki.ts for audio file names
+// (replaces crypto.createHash("md5") from the Obsidian version).
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -18,7 +18,7 @@ function rotr(x: number, n: number): number {
   return ((x >>> n) | (x << (32 - n))) >>> 0;
 }
 
-/** 字符串 → UTF-8 字节（Edge TTS 只用 ASCII，写全是为了通用） */
+/** String → UTF-8 bytes */
 export function utf8Bytes(s: string): Uint8Array {
   const out: number[] = [];
   for (let i = 0; i < s.length; i++) {
@@ -43,11 +43,11 @@ export function utf8Bytes(s: string): Uint8Array {
   return new Uint8Array(out);
 }
 
-/** SHA-256 → 小写 hex（与原 crypto.createHash("sha256").update(s, "ascii").digest("hex") 等价） */
+/** SHA-256 → lower-case hex */
 export function sha256Hex(input: string): string {
   const bytes = utf8Bytes(input);
   const bitLen = bytes.length * 8;
-  // 填充：0x80 + 若干 0 + 64 位长度，总长为 64 字节的整数倍
+  // padding: 0x80, zeros, 64-bit length, to a multiple of 64 bytes
   const total = (((bytes.length + 8) >> 6) + 1) << 6;
   const buf = new Uint8Array(total);
   buf.set(bytes);

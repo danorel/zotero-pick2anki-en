@@ -1,6 +1,6 @@
-// ============ 入口（bootstrap.js 用 loadSubScript 加载本文件） ============
-// 与 zotero-plugin-template 一致：入口只做一件事——把插件实例挂到全局，
-// 之后的注册/清理都由 bootstrap.js 调用 Zotero.<addonInstance>.hooks.* 完成。
+// ============ Entry point (loaded by bootstrap.js via loadSubScript) ============
+// Only attaches the plugin instance to the global object;
+// bootstrap.js then calls Zotero.<addonInstance>.hooks.* to register and clean up.
 import Addon from "./addon";
 import { config } from "../package.json";
 

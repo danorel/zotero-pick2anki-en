@@ -1,11 +1,11 @@
-/* ======== Pick2anki 查词弹窗（对齐 Obsidian 原生 Popover 风格） ========
-   移植说明：类名与视觉规则与 Obsidian 版 Pick2anki 的 styles.css 保持一致，
-   但 Obsidian 的主题变量在 Zotero 里不存在，因此在最前面为 Zotero 作用域补齐同名变量；
-   弹窗根容器由 .p2a-popup（Obsidian 自建浮层）改为 .zop2a-popup（挂进 reader 划词弹窗的块）。
-   同一份文件同时用于：reader 弹窗（由 src/modules/styles.ts 以文本注入 iframe）、
-   设置面板（addon/content/preferences.xhtml 直接 link 引用）。 */
+/* ======== Pick2anki lookup popup (matches Obsidian's native Popover look) ========
+   Class names and visual rules follow styles.css of the Obsidian Pick2anki plugin.
+   Zotero lacks Obsidian's theme variables, so they are defined first, scoped to Zotero.
+   The root container is .zop2a-popup, a block inside the reader's selection popup.
+   The same file styles the reader popup (injected as text by src/modules/styles.ts)
+   and the preference pane (linked from addon/content/preferences.xhtml). */
 
-/* ---------- Zotero 环境下的主题变量（作用域限定，不污染 reader 文档） ---------- */
+/* ---------- Theme variables for Zotero (scoped, does not leak into the reader) ---------- */
 .zop2a-popup,
 .zopick2anki-prefs {
   --layer-popover: 20;
@@ -25,7 +25,7 @@
   --input-shadow: none;
   --color-green: #2e9e5b;
   --color-orange: #d99000;
-  --font-interface: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-interface: "Segoe UI", system-ui, sans-serif;
   --font-ui-smaller: 11px;
   --font-ui-small: 13px;
   --font-medium: 500;
@@ -56,17 +56,17 @@
   }
 }
 
-/* ---------- reader 里的弹窗容器（挂在 Zotero 划词弹窗内部，随弹窗一起关闭） ---------- */
-/* 关键点（v1.0.1 修复"弹窗过大遮住 PDF"，v1.0.3 宽度改为设置项，v1.0.4 放开宿主弹窗的 198px 上限）：
-   1) 必须给定宽（而不是 width:100%）——宿主划词弹窗是按内容 max-content 撑开的，
-      子元素写 100% 会让弹窗宽度递归膨胀到整页；定宽后弹窗只占这么宽
-      （实际值由 JS 按设置项 popupWidth 写成内联样式，这里只是兜底默认值）。
-   2) 宿主 .selection-popup 自带 max-width:198px，面板再宽也会被压回去；JS 会把它改成
-      "面板宽 + 20px" 的定值上限（有边界，不会被内容撑爆）。
-   3) 整块高度由 JS 按设置写成 max-height，内部 flex 纵向布局：
-      标题行/按钮行固定不压缩，只有释义区滚动，因此「➕ Anki」永远不会被挤出可视区域。
-   4) 分区块的上边框由 Zotero 自己的 `.selection-popup .custom-sections .section` 提供，
-      这里不再重复画线。 */
+/* ---------- Container inside the reader's selection popup (closes with it) ---------- */
+/* Notes:
+   1) Needs a fixed width, not width:100%: the host popup sizes to max-content, so
+      a 100% child would make the popup grow across the page.
+      (JS writes the popupWidth setting inline; this is only the fallback.)
+   2) The host .selection-popup has max-width:198px; JS raises it to
+      "panel width + 20px", a bounded value that content cannot blow up.
+   3) JS sets max-height from settings and the layout is a flex column:
+      header and button row stay fixed, only definitions scroll, so "➕ Anki" stays visible.
+   4) The section's top border comes from Zotero's `.selection-popup .custom-sections .section`,
+      so none is drawn here. */
 .zop2a-popup {
   width: 400px;
   max-width: 100%;
@@ -74,7 +74,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 260px; /* 由 JS 覆盖为设置项 popupMaxHeight */
+  max-height: 260px; /* overridden by JS with the popupMaxHeight setting */
   overflow: hidden;
   font-family: var(--font-interface);
   font-size: var(--font-ui-small);
@@ -91,7 +91,7 @@
 .zop2a-popup .p2a-text {
   flex: 1 1 auto;
   min-height: 44px;
-  max-height: none;   /* 高度统一由外层 .zop2a-popup 控制 */
+  max-height: none;   /* height is controlled by the outer .zop2a-popup */
   overflow-y: auto;
   overflow-wrap: anywhere;
   padding: var(--size-4-2);
@@ -102,7 +102,7 @@
   margin-top: 0;
 }
 
-/* 面板内联提示（替代会抢焦点的系统进度窗口，见 v1.0.1 修复） */
+/* Inline message row (replaces system progress windows, which steal focus) */
 .zop2a-popup .p2a-msg {
   flex: 0 0 auto;
   font-size: var(--font-ui-smaller);
@@ -115,7 +115,7 @@
   color: #c0392b;
 }
 
-/* 原 Obsidian 浮层容器：保留规则以便复用（Zotero 弹窗内不再使用绝对定位） */
+/* Obsidian floating container: kept for reuse (not absolutely positioned in Zotero) */
 .p2a-popup {
   z-index: var(--layer-popover, 20);
   position: relative;
@@ -139,7 +139,7 @@
   margin-bottom: 0;
 }
 
-/* 标签：对齐 Obsidian setting-item-description 的小号弱化文字 */
+/* Label: small muted text like Obsidian's setting-item-description */
 .p2a-label {
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
@@ -148,7 +148,7 @@
   user-select: none;
 }
 
-/* 标签行（Zotero 版右侧多一个当前选中词 .p2a-word） */
+/* Header row (Zotero adds the selected word, .p2a-word, on the right) */
 .p2a-section-hdr {
   display: flex;
   align-items: center;
@@ -176,7 +176,7 @@
   cursor: grabbing;
 }
 
-/* 内容块：词典释义展示，超长限高滚动避免弹窗抖动（高度由设置项 popupMaxHeight 控制） */
+/* Definitions block: capped and scrollable (height follows popupMaxHeight) */
 .p2a-text {
   font-size: var(--font-ui-small);
   line-height: var(--line-height-normal);
@@ -187,13 +187,13 @@
   border-radius: var(--radius-s);
   max-height: 260px;
   overflow-y: auto;
-  /* 允许常规文本选取 */
+  /* allow normal text selection */
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
 }
 
-/* 按钮行 */
+/* Button row */
 .p2a-btn-row {
   display: flex;
   gap: var(--size-4-2);
@@ -217,7 +217,7 @@
   background: var(--interactive-hover);
 }
 
-/* Anki 写卡按钮：主题色强调 */
+/* Anki button: accent colour */
 .p2a-btn-row button.p2a-anki {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
@@ -226,7 +226,7 @@
   filter: brightness(1.08);
 }
 
-/* 写卡后的动态状态：成功 ✔ / 已存在 ↺ / 失败或进行中 ➕(禁用) */
+/* Button state after writing: added ✔ / exists ↺ / failed or busy ➕ (disabled) */
 .p2a-btn-row button.p2a-anki.p2a-anki-ok {
   background: var(--color-green, #2e9e5b);
   color: #fff;
@@ -244,7 +244,7 @@
   cursor: progress;
 }
 
-/* ======== 词典源拖动排序列表（设置页） ======== */
+/* ======== Draggable dictionary source list (preferences) ======== */
 .p2a-src-list {
   display: flex;
   flex-direction: column;
@@ -291,7 +291,7 @@
   background: var(--background-modifier-hover);
 }
 
-/* ======== 词典释义卡片（参照 demo.css 柯林斯卡片样板） ======== */
+/* ======== Definition cards ======== */
 .p2a-text b {
   font-weight: 700;
 }
@@ -334,7 +334,7 @@
   line-height: 1.55;
 }
 
-/* 词性：蓝色小徽章（小写英文标签，如 noun / adj.） */
+/* Part of speech: small blue badge (lowercase label such as noun / adj.) */
 .p2a-pos {
   display: inline-block;
   text-transform: lowercase;
@@ -351,11 +351,7 @@
   margin-right: 4px;
 }
 
-.p2a-chn-tran {
-  color: #0d47a1;
-}
-
-/* 例句：浅蓝底方块列表，紧跟对应释义 */
+/* Examples: light blue square list directly under the definition */
 .p2a-sents {
   list-style: square inside;
   font-size: 0.9em;
@@ -374,10 +370,6 @@
   margin-right: 4px;
 }
 
-.p2a-chn-sent {
-  color: #0d47a1;
-}
-
 .p2a-more {
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
@@ -390,7 +382,7 @@
   margin-top: 2px;
 }
 
-/* ======== 设置面板（Zotero 偏好面板，见 addon/content/preferences.xhtml） ======== */
+/* ======== Preference pane (see addon/content/preferences.xhtml) ======== */
 .zopick2anki-prefs {
   font-family: var(--font-interface);
   color: var(--text-normal);
@@ -408,14 +400,14 @@
   margin-top: 4px;
 }
 
-/* ---------- 设置项布局：上下堆叠（v1.0.5 起） ----------
-   v1.0.4 及以前是"名称在左 150px / 控件在右"的两栏；现在改成单栏堆叠：
-       设置名称
-       [实际控件]
-       说明（小灰字）
-   实现要点：.zp-row 改为纵向 flex；说明文字用 order:2 排到控件之后
-   （DOM 里说明仍在控件之前，这样不用改 prefs-ui.ts 的调用顺序，
-    也天然支持"只有说明、没有控件"的信息行）。 */
+/* ---------- Settings rows: stacked layout ----------
+   One column per setting:
+       name
+       [control]
+       description (small grey text)
+   .zp-row is a flex column and the description gets order:2 so it follows the control.
+   (In the DOM the description still precedes the control, so prefs-ui.ts call order
+    is unchanged and rows with a description but no control work too.) */
 .zopick2anki-prefs .zp-row {
   display: flex;
   flex-direction: column;
@@ -439,7 +431,7 @@
   min-width: 0;
 }
 
-/* 说明排在控件之后（视觉顺序：名称 → 控件 → 说明） */
+/* Description after the control (visual order: name → control → description) */
 .zopick2anki-prefs .zp-body > .zp-desc {
   order: 2;
 }
@@ -514,7 +506,7 @@
   margin: 6px 0 0;
 }
 
-/* 字段映射也按"名称 → 控件 → 说明"上下堆叠，与其它设置项一致 */
+/* Field mapping is stacked the same way: name → control → description */
 .zopick2anki-prefs .zp-field-map .zp-field-row {
   display: flex;
   flex-direction: column;
@@ -533,7 +525,7 @@
   line-height: 1.5;
 }
 
-/* 横向按钮组（导入 / 恢复默认值等） */
+/* Horizontal button bar (import / restore defaults) */
 .zopick2anki-prefs .zp-btn-bar {
   display: flex;
   flex-direction: row;

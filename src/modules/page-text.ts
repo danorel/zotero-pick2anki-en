@@ -1,30 +1,29 @@
-// ============ 从 PDF 文本层取"原句" ============
-// 背景（这是 v1.0.6 修的 bug）：Zotero 的 PDF 阅读器分两层文档——
-//   · 划词弹窗所在的文档 = 阅读器自身文档（事件里的 event.doc）
-//   · 文本层所在的文档   = pdf.js 视图的文档（阅读器文档里的内层 iframe）
-// 之前只查了 event.doc，于是 .page / .textLayer / getSelection() 全部落空，
-// 原句永远回退成"选中的那个单词"。
+// ============ Sentence extraction from the PDF text layer ============
+// The Zotero PDF reader has two documents:
+//   · the selection popup lives in the reader document (event.doc)
+//   · the text layer lives in the pdf.js view (an inner iframe of the reader)
+// so querying only event.doc finds neither .textLayer nor the selection.
 //
-// 现在的做法完全对齐 Zotero 自己的取法（见其 reader.js）：
+// As Zotero's reader.js does:
 //   win.document.querySelector(`[data-page-number="${pageIndex + 1}"] .textLayer`)
-// 即：用划词事件里 annotation.position.pageIndex（1 基换算）精确定位该页的文本层，
-// 再从中取文本。找不到时退回到"按选区最近的祖先元素"（对 EPUB / snapshot 兜底）。
+// i.e. annotation.position.pageIndex (0-based) picks the page's text layer.
+// Without one, fall back to the selection's nearest ancestor (EPUB / snapshot).
 import { findTerm, sentenceAround } from "./sentence";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** 一页文本层的定位结果 */
+/** A located text layer */
 export interface TextLayerHit {
   doc: Document;
   layer: Element;
-  /** 定位方式，用于日志诊断 */
+  /** How it was located, for logs */
   how: string;
 }
 
-/** 最多向下钻几层 iframe（PDF 文本层在第 1 层，留点余量） */
+/** How deep to descend into iframes (the PDF text layer is at depth 1) */
 const MAX_IFRAME_DEPTH = 3;
 
-/** 收集一个文档及其所有内层 iframe 的文档 */
+/** Collect a document and the documents of all nested iframes */
 function collectDocuments(root: Document, depth = 0, out: Document[] = []): Document[] {
   out.push(root);
   if (depth >= MAX_IFRAME_DEPTH) return out;
@@ -37,62 +36,62 @@ function collectDocuments(root: Document, depth = 0, out: Document[] = []): Docu
       const inner = (frame as HTMLIFrameElement).contentDocument;
       if (inner && !out.includes(inner)) collectDocuments(inner, depth + 1, out);
     } catch {
-      // 跨进程/跨源 iframe 拿不到 contentDocument，跳过
+      // cross-origin iframes have no contentDocument
     }
   }
   return out;
 }
 
 /**
- * 定位文本层。
- * @param doc       划词事件的 doc（阅读器文档）
- * @param pageIndex  0 基页码（annotation.position.pageIndex），没有则按"选区所在文本层"兜底
+ * Locate the text layer.
+ * @param doc        reader document from the selection event
+ * @param pageIndex  0-based page (annotation.position.pageIndex); without it use the first layer
  */
 export function findTextLayer(doc: Document, pageIndex?: number): TextLayerHit | null {
   const docs = collectDocuments(doc);
-  // 1) 首选：按页码精确取（Zotero 自己的做法）
+  // 1) by page number, as Zotero does
   if (typeof pageIndex === "number" && pageIndex >= 0) {
     for (const d of docs) {
       try {
         const layer = d.querySelector(`[data-page-number="${pageIndex + 1}"] .textLayer`);
         if (layer) {
-          return { doc: d, layer, how: `[data-page-number="${pageIndex + 1}"] .textLayer（${d === doc ? "阅读器文档" : "内层 iframe"}）` };
+          return { doc: d, layer, how: `[data-page-number="${pageIndex + 1}"] .textLayer (${d === doc ? "reader document" : "inner iframe"})` };
         }
-      } catch { /* 忽略 */ }
+      } catch { /* ignore */ }
     }
   }
-  // 2) 其次：文档里第一个文本层
+  // 2) first text layer in the document
   for (const d of docs) {
     try {
       const layer = d.querySelector(".textLayer");
-      if (layer) return { doc: d, layer, how: `.textLayer（${d === doc ? "阅读器文档" : "内层 iframe"}）` };
-    } catch { /* 忽略 */ }
+      if (layer) return { doc: d, layer, how: `.textLayer (${d === doc ? "reader document" : "inner iframe"})` };
+    } catch { /* ignore */ }
   }
   return null;
 }
 
-/** 文本层的文本：返回两种拼接方式（空格拼接 / 原始拼接），供"目标词是否出现"择优 */
+/** Text of a layer, joined two ways (with spaces / as is) */
 export interface LayerText {
-  /** 按 span 之间补空格拼接（最适合切句） */
+  /** chunks joined with spaces (best for sentence splitting) */
   spaced: string;
-  /** 原样拼接（pdf.js 有时把词拆到相邻 span 且不含空格，这里能还原） */
+  /** joined as is (restores words pdf.js split across spans) */
   raw: string;
   chunks: number;
   how: string;
 }
 
-/** 提取文本层里的文字 */
+/** Read the text of a layer */
 export function readLayerText(hit: TextLayerHit): LayerText {
   const { layer, how } = hit;
   let chunks: string[] = [];
   try {
-    // pdf.js 的文本层是若干个直接子元素（span / div），每个是一段文字
+    // a pdf.js text layer is a list of direct children (span / div), one text run each
     chunks = Array.from(layer.children)
       .map((el) => (el.textContent || "").trim())
       .filter(Boolean);
   } catch { chunks = []; }
   if (chunks.length === 0) {
-    // 结构不认识时退回到整块 textContent
+    // unknown structure: use the whole textContent
     const whole = (layer.textContent || "").trim();
     if (whole) chunks = [whole];
   }
@@ -104,7 +103,7 @@ export function readLayerText(hit: TextLayerHit): LayerText {
   };
 }
 
-/** 找不到文本层时，从"选区最近的祖先"取文本（对 EPUB/snapshot 之类结构兜底） */
+/** Without a text layer, use the selection's nearest ancestor (EPUB / snapshot) */
 function readFromSelection(doc: Document): { text: string; how: string } | null {
   try {
     for (const d of collectDocuments(doc)) {
@@ -116,25 +115,25 @@ function readFromSelection(doc: Document): { text: string; how: string } | null 
       const container = startEl?.closest?.(".textLayer, .epub-view, .epub-container, .page") || startEl?.parentElement;
       if (!container) continue;
       const text = (container.textContent || "").trim();
-      if (text) return { text, how: "选区祖先元素（无 .textLayer 时兜底）" };
+      if (text) return { text, how: "selection ancestor (no .textLayer)" };
     }
-  } catch { /* 忽略 */ }
+  } catch { /* ignore */ }
   return null;
 }
 
 export interface PageSentenceResult {
-  /** 截到的原句（已裁剪到合理长度） */
+  /** extracted sentence, trimmed to a reasonable length */
   sentence: string;
-  /** 用了哪种方式、命中了哪个文本层，便于日志诊断 */
+  /** method and layer used, for logs */
   detail: string;
 }
 
 /**
- * 从页面文本层截出包含 target 的那句话。
- * @param doc        划词事件的 doc
- * @param target     目标词（= 划词弹窗里的选中文本）
- * @param pageIndex  0 基页码（可选）
- * @param maxLen     结果最大长度，超过则围绕命中处裁剪（默认 220）
+ * Extract the sentence containing target from the page text.
+ * @param doc        reader document from the selection event
+ * @param target     selected word
+ * @param pageIndex  0-based page (optional)
+ * @param maxLen     maximum length, cropped around the hit (default 220)
  */
 export function extractPageSentence(
   doc: Document,
@@ -145,8 +144,8 @@ export function extractPageSentence(
   const hit = findTextLayer(doc, pageIndex);
   if (hit) {
     const layer = readLayerText(hit);
-    // 先试"补空格"版本：句子可读性最好，也是绝大多数情况
-    for (const [text, label] of [[layer.spaced, "空格拼接"], [layer.raw, "原样拼接"]] as Array<[string, string]>) {
+    // try the space-joined text first: most readable, and the usual case
+    for (const [text, label] of [[layer.spaced, "spaced"], [layer.raw, "raw"]] as Array<[string, string]>) {
       if (!text) continue;
       const pos = findTerm(text, target);
       if (pos) {
@@ -154,14 +153,14 @@ export function extractPageSentence(
         if (sentence) {
           return {
             sentence,
-            detail: `${hit.how} / ${label} / ${layer.chunks} 段 / 命中成功`,
+            detail: `${hit.how} / ${label} / ${layer.chunks} chunks / found`,
           };
         }
       }
     }
     return {
       sentence: "",
-      detail: `${hit.how} / ${layer.chunks} 段 / 文本层里未找到「${target}」`,
+      detail: `${hit.how} / ${layer.chunks} chunks / "${target}" not found in the text layer`,
     };
   }
   const fallback = readFromSelection(doc);
@@ -169,9 +168,9 @@ export function extractPageSentence(
     const pos = findTerm(fallback.text, target);
     if (pos) {
       const sentence = sentenceAround(fallback.text, pos.index, pos.length, maxLen);
-      if (sentence) return { sentence, detail: `${fallback.how} / 命中成功` };
+      if (sentence) return { sentence, detail: `${fallback.how} / found` };
     }
-    return { sentence: "", detail: `${fallback.how} / 未找到「${target}」` };
+    return { sentence: "", detail: `${fallback.how} / "${target}" not found` };
   }
-  return { sentence: "", detail: "没有找到 .textLayer，也没有可用的选区（EPUB 等结构会走到这里）" };
+  return { sentence: "", detail: "no .textLayer and no usable selection (e.g. EPUB)" };
 }

@@ -1,6 +1,6 @@
-// ============ 生成插件图标（favicon.png / favicon@0.5x.png） ============
-// 不引入任何图形库：直接按像素画一个「生词卡」图标，再用 zlib deflate 写成 PNG。
-// 图形：深蓝圆角底 + 白色卡片 + 三条蓝色释义线（对应插件的蓝色词性徽章配色）。
+// ============ Generate plugin icons (favicon.png / favicon@0.5x.png) ============
+// No graphics library: draws a "flash card" icon pixel by pixel and writes a PNG with zlib deflate.
+// Dark blue rounded background, white card, three blue text lines (matches the POS badge colour).
 import { deflateSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -9,11 +9,11 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = resolve(__dirname, "../addon/content/icons");
 
-const BG = [13, 71, 161, 255];      // #0d47a1 与弹窗词性徽章同色
+const BG = [13, 71, 161, 255];      // #0d47a1, same as the popup POS badge
 const CARD = [255, 255, 255, 255];
 const LINE = [13, 71, 161, 255];
 
-/** 圆角矩形命中判定 */
+/** Rounded rectangle hit test */
 function inRoundRect(x, y, x0, y0, x1, y1, r) {
   if (x < x0 || x > x1 || y < y0 || y > y1) return false;
   const cx = Math.min(Math.max(x, x0 + r), x1 - r);
@@ -25,7 +25,7 @@ function inRoundRect(x, y, x0, y0, x1, y1, r) {
 
 function draw(size) {
   const px = Buffer.alloc(size * size * 4);
-  const s = size / 96; // 以 96px 为设计基准等比缩放
+  const s = size / 96; // scale from a 96px design grid
   const put = (x, y, [r, g, b, a]) => {
     const i = (y * size + x) * 4;
     px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = a;
@@ -34,11 +34,11 @@ function draw(size) {
     for (let x = 0; x < size; x++) {
       const X = x / s, Y = y / s;
       let color = null;
-      // 背景圆角方块
+      // rounded background square
       if (inRoundRect(X, Y, 2, 2, 94, 94, 18)) color = BG;
-      // 白色卡片
+      // white card
       if (inRoundRect(X, Y, 20, 22, 76, 74, 6)) color = CARD;
-      // 三条释义线（长度依次递减）
+      // three text lines of decreasing length
       const lines = [[38, 66], [50, 60], [62, 52]];
       for (const [ly, lx1] of lines) {
         if (inRoundRect(X, Y, 30, ly, lx1, ly + 5, 2.5)) color = LINE;
@@ -49,7 +49,7 @@ function draw(size) {
   return px;
 }
 
-// ---- 最小 PNG 编码器（RGBA，无隔行） ----
+// ---- Minimal PNG encoder (RGBA, non-interlaced) ----
 const CRC_TABLE = (() => {
   const t = new Int32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -84,7 +84,7 @@ function encodePng(size, pixels) {
   ihdr[10] = 0;  // compression
   ihdr[11] = 0;  // filter
   ihdr[12] = 0;  // interlace
-  // 每行前面加一个 filter byte(0)
+  // each row is prefixed with filter byte 0
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0;

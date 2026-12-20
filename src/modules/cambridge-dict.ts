@@ -1,7 +1,7 @@
-// ============ 适配器：剑桥词典（英英 + 例句，HTML 尽力解析） ============
+// ============ Adapter: Cambridge Dictionary (English definitions + examples, best-effort HTML) ============
 import type { DictAdapter, DictDefinition, DictResult } from "./dict-types";
 import { ONLINE_DICT_NAMES } from "./settings";
-import { absUrl, clean, fetchText, friendlyPos, joinPhonetic, parseHtml, slugify } from "./dict-utils";
+import { absUrl, clean, fetchText, posPretty, joinPhonetic, parseHtml, slugify } from "./dict-utils";
 
 const entryUrl = (word: string) => `https://dictionary.cambridge.org/dictionary/english/${slugify(word)}`;
 
@@ -14,7 +14,7 @@ export const cambridgeAdapter: DictAdapter = {
       const html = await fetchText(entryUrl(word));
       return parseToDict(word, html);
     } catch (e) {
-      console.warn("[pick2anki] 剑桥查询失败，词条:", word, e instanceof Error ? e.message : String(e));
+      console.warn("[pick2anki] Cambridge lookup failed for:", word, e instanceof Error ? e.message : String(e));
       return null;
     }
   },
@@ -24,7 +24,7 @@ function parseToDict(word: string, html: string): DictResult | null {
   const doc = parseHtml(html);
   if (doc.querySelector("title")?.textContent?.includes("doesn't have a definition")) return null;
 
-  // 音标 + 发音（us / uk 容器内含 .pron.dpron 与 audio source）
+  // phonetics + audio (.pron.dpron and audio source inside the us / uk containers)
   let ukPron = "", usPron = "";
   const ukAudio: string[] = [];
   const usAudio: string[] = [];
@@ -34,7 +34,8 @@ function parseToDict(word: string, html: string): DictResult | null {
     const ipa = el.querySelector(".ipa");
     const raw = clean(ipa?.textContent || "");
     if (!raw) continue;
-    const src = el.querySelector('source[src], [data-src-mp3]');
+    // the <audio> element is a sibling of .pron, so search the whole uk/us container
+    const src = holder.querySelector('source[type="audio/mpeg"], [data-src-mp3]');
     const au = src ? absUrl(src.getAttribute("src") || src.getAttribute("data-src-mp3") || "", entryUrl(word)) : undefined;
     if (holder.classList.contains("uk")) {
       ukPron = ukPron || raw;
@@ -49,7 +50,7 @@ function parseToDict(word: string, html: string): DictResult | null {
     ? { uk: ukAudio[0], us: usAudio[0] }
     : undefined;
 
-  // 释义：def-block 内 .def.ddef_d.db（英英）
+  // definitions: .def.ddef_d.db inside def-block
   const defs: DictDefinition[] = [];
   const seen = new Set<string>();
   for (const block of Array.from(doc.querySelectorAll(".def-block.ddef_block"))) {
@@ -58,11 +59,13 @@ function parseToDict(word: string, html: string): DictResult | null {
     if (!en || seen.has(en.slice(0, 60))) continue;
     seen.add(en.slice(0, 60));
     const dsense = block.closest(".pr.dsense");
-    const posRaw = clean(dsense?.querySelector(".pos.dsense_pos")?.textContent);
+    // single-POS entries name it only in the entry header
+    const posRaw = clean((dsense?.querySelector(".pos.dsense_pos")
+      ?? block.closest(".entry-body__el, .pos-block")?.querySelector(".pos-header .pos"))?.textContent);
     const def: DictDefinition = { meaning: en };
-    const pos = friendlyPos(posRaw);
+    const pos = posPretty(posRaw);
     if (pos) def.pos = pos;
-    // 该义项第一条例句
+    // first example of this sense
     const ex = block.querySelector(".examp .eg, .examp");
     const exT = clean(ex?.textContent);
     if (exT) def.example = exT;

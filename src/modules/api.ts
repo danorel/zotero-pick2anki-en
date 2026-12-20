@@ -1,24 +1,24 @@
-// ============ 插件对外 API（供设置面板 onload 调用） ============
-// 设置面板（addon/content/preferences.xhtml）以 fragment 形式插入偏好窗口，
-// 通过 Zotero.<addonInstance>.api.* 回到插件本体，避开了“面板脚本与插件沙箱互相不可见”的问题
-// （架构参考 zotero-pdf-translate：面板 onload 里调用 Zotero.__addonInstance__.hooks.onPrefsLoad）。
+// ============ Public plugin API (called from the preference pane) ============
+// The pane (addon/content/preferences.xhtml) is inserted as a fragment and calls back through
+// Zotero.<addonInstance>.api.*, since pane scripts and the plugin sandbox cannot see each other
+// (same approach as zotero-pdf-translate).
 import { renderPrefsPane } from "./prefs-ui";
 import { getSettings } from "./settings-store";
 import type { Pick2ankiSettings } from "./settings";
 import { canUseOnlineDict, dictHasContent, lookupWordOnline } from "./online-dict";
 import { log } from "./env";
 
-/** 已经渲染过的面板根节点（避免 onload 多次触发时重复渲染） */
+/** Pane roots already rendered (onload can fire more than once) */
 const rendered = new WeakSet<Element>();
 
 export interface Pick2ankiApi {
-  /** 渲染设置面板（由 preferences.xhtml 的 onload 调用） */
+  /** Render the preference pane */
   renderPrefs(doc: Document, root?: Element | null): void;
-  /** 当前设置（面板自测用） */
+  /** Current settings */
   getSettings(): Pick2ankiSettings;
-  /** 查词自测：返回每个源的成败摘要 */
+  /** Lookup self-test: one status line per source */
   testLookup(word: string): Promise<string[]>;
-  /** 只查英文单词/短语的判断（面板提示用） */
+  /** Whether the text is an English word or phrase */
   canLookup(text: string): boolean;
 }
 
@@ -34,7 +34,7 @@ export const api: Pick2ankiApi = {
     try {
       const host = findHost(doc, root);
       if (!host) {
-        // 面板 fragment 可能还没插入完成，稍后重试（最多 ~2 秒）
+        // the fragment may not be inserted yet: retry (about 2s at most)
         retryRender(doc, root, 0);
         return;
       }
@@ -42,7 +42,7 @@ export const api: Pick2ankiApi = {
       rendered.add(host);
       renderPrefsPane(doc, host);
     } catch (e) {
-      log("设置面板渲染失败：" + (e instanceof Error ? e.message : String(e)));
+      log("Failed to render preference pane: " + (e instanceof Error ? e.message : String(e)));
     }
   },
 
@@ -56,15 +56,15 @@ export const api: Pick2ankiApi = {
 
   async testLookup(word: string): Promise<string[]> {
     const bundle = await lookupWordOnline(word, getSettings().onlineDictSources);
-    const lines = bundle.sources.map((s) => `${s.name}：${s.ok ? "✅" : "❌ " + (s.error || "无结果")}`);
-    if (!dictHasContent(bundle)) lines.push("（全部词典源都没有结果）");
+    const lines = bundle.sources.map((s) => `${s.name}: ${s.ok ? "✅" : "❌ " + (s.error || "no result")}`);
+    if (!dictHasContent(bundle)) lines.push("(no dictionary returned a result)");
     return lines;
   },
 };
 
 function retryRender(doc: Document, root: Element | null | undefined, attempt: number): void {
   if (attempt > 20) {
-    log("设置面板容器 #zopick2anki-prefs-host 未找到，放弃渲染");
+    log("Preference pane container #zopick2anki-prefs-host not found, giving up");
     return;
   }
   const win = doc.defaultView as unknown as { setTimeout?: (fn: () => void, ms: number) => number } | null;

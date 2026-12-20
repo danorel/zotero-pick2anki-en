@@ -1,9 +1,9 @@
-// ============ Zotero reader（PDF / EPUB）划词查词弹窗 ============
-// 这是相对 Obsidian 版 main.ts（划词 → 弹窗）的对应实现：
-//   Obsidian：监听 document 的 mouseup → 在 workspace 里自建浮层弹窗
-//   Zotero  ：监听 Zotero.Reader 的 renderTextSelectionPopup 事件 → 把 UI 追加进 reader 自己的划词弹窗
-// 架构参考 windingwind/zotero-pdf-translate（MIT）：同样在划词弹窗里 append 自己的面板，
-// 因此可以与 zotero-pdf-translate 并存（它显示译文，我们显示词典释义 + Anki 按钮）。
+// ============ Zotero reader (PDF / EPUB) selection popup ============
+// Counterpart of main.ts (select → popup) in the Obsidian plugin:
+//   Obsidian: listens for mouseup and builds its own floating popup
+//   Zotero  : listens for renderTextSelectionPopup and appends UI to the reader's popup
+// Follows windingwind/zotero-pdf-translate (MIT): appending a panel to the same popup
+// lets both coexist (it shows translations, this shows definitions + an Anki button).
 import { config } from "../../package.json";
 import { canUseOnlineDict, dictHasContent, lookupWordOnline } from "./online-dict";
 import type { DictLookupBundle } from "./online-dict";
@@ -22,7 +22,7 @@ import { READER_CSS_ID, readerCssText } from "./styles";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** renderTextSelectionPopup 事件（Zotero 7+；字段按可选处理以兼容不同小版本） */
+/** renderTextSelectionPopup event (Zotero 7+; fields optional across versions) */
 export interface ReaderSelectionEvent {
   reader?: any;
   doc?: Document;
@@ -30,14 +30,14 @@ export interface ReaderSelectionEvent {
   append?: (node: HTMLElement) => void;
 }
 
-/** 一次划词弹窗的运行时状态 */
+/** Runtime state of one popup */
 interface PopupState {
   doc: Document;
   root: HTMLElement;
   dictEl: HTMLElement;
   msgEl: HTMLElement | null;
   word: string;
-  /** 原句：优先用页面文本扩写出的完整句子，否则就是选中文本本身 */
+  /** the whole sentence from the page text, or the selected text */
   sentence: string;
   itemCtx: ItemContext | null;
   bundle: DictLookupBundle | null;
@@ -47,51 +47,50 @@ interface PopupState {
   seq: number;
 }
 
-/** 注册 reader 事件（返回解绑函数，供插件卸载时调用） */
+/** Register the reader listener (returns an unregister function) */
 export function registerReaderHandlers(): () => void {
   const Z = (globalThis as any).Zotero;
   if (!Z?.Reader?.registerEventListener) {
-    log("当前 Zotero 版本没有 Reader.registerEventListener，划词弹窗不可用（需要 Zotero 7 及以上）");
-    return () => { /* 无需解绑 */ };
+    log("This Zotero version has no Reader.registerEventListener; the selection popup needs Zotero 7+");
+    return () => { /* nothing to unregister */ };
   }
   const type = "renderTextSelectionPopup";
   const handler = (event: ReaderSelectionEvent) => {
     try {
       onRenderSelectionPopup(event);
     } catch (e) {
-      log("划词弹窗渲染失败：" + (e instanceof Error ? e.message : String(e)));
+      log("Failed to render the selection popup: " + (e instanceof Error ? e.message : String(e)));
     }
   };
-  // 第三个参数传插件 ID：Zotero 会在插件卸载/禁用时自动注销该监听。
-  // 注意：不要调用 Zotero.Reader.unregisterEventListener —— 在 Zotero 7/8/9 上它的过滤条件写反了
-  // （会误删其他插件的监听，包括 zotero-pdf-translate 的），10.0 才修好。因此这里只依赖 pluginID 自动清理。
+  // Passing the plugin ID lets Zotero unregister the listener when the plugin is removed.
+  // Do not call Zotero.Reader.unregisterEventListener: in Zotero 7/8/9 its filter is inverted
+  // (it removes other plugins' listeners), fixed only in 10.0. Rely on the pluginID cleanup.
   try {
     Z.Reader.registerEventListener(type, handler, config.addonID);
-    log(`划词监听已注册：${type}（插件 ID ${config.addonID}）`);
+    log(`Selection listener registered: ${type} (plugin ID ${config.addonID})`);
   } catch (e) {
     Z.Reader.registerEventListener(type, handler);
-    log(`划词监听已注册（旧签名，未带 pluginID）：${type} ${e instanceof Error ? e.message : ""}`);
+    log(`Selection listener registered (old signature, no pluginID): ${type} ${e instanceof Error ? e.message : ""}`);
   }
   return () => {
-    // 依赖 Zotero 按 pluginID 自动清理（见上）；这里不再主动注销
+    // Zotero cleans up by pluginID (see above)
   };
 }
 
-// ---------- 事件入口 ----------
+// ---------- Event entry ----------
 function onRenderSelectionPopup(event: ReaderSelectionEvent): void {
   const doc = event.doc;
   if (!doc) return;
   const settings = getSettings();
   const word = readSelectionText(event);
-  // 只查英文单词/短语：中文、整段、超过 5 个词或 60 字符不触发（复用 Pick2anki 的判断）
+  // English words and short phrases only (not paragraphs, > 5 words or > 60 characters)
   if (!canUseOnlineDict(word)) return;
 
   injectStyles(doc);
-  // 注意（v1.0.1）：这里刻意【不】修改宿主划词弹窗的样式。
-  // 早先版本为了放下长释义给 .selection-popup 设置了 maxWidth = "none"，
-  // 结果弹窗按内容 max-content 撑开、把整个 PDF 页面盖住，还会连带影响
-  // zotero-pdf-translate 面板的宽度（两者共用同一个弹窗容器）。
-  // 现在改为：只约束我们自己的面板（定宽 + 定高 + 内部滚动），宿主弹窗保持原样。
+  // Do not remove the host popup's width limit: with max-width "none" it sizes to
+  // max-content, covers the whole page and also widens other plugins' panels
+  // (they share the container). Only our own panel is constrained
+  // (fixed width and height, internal scrolling).
 
   const state = createPopup(doc, word, event, settings);
   if (typeof event.append === "function") event.append(state.root);
@@ -101,14 +100,14 @@ function onRenderSelectionPopup(event: ReaderSelectionEvent): void {
   }
 
   if (settings.triggerMode === "ctrl") {
-    // 触发模式 = Ctrl+选中：不自动联网，等用户点「查词」
-    state.dictEl.textContent = "已选中「" + word + "」，点击「🔍 查词」联网查询";
+    // manual mode: wait for the Look up button before going online
+    state.dictEl.textContent = "Selected \"" + word + "\". Click \"🔍 Look up\" to search online";
   } else {
     void runLookup(state, settings);
   }
 }
 
-/** 读取选中文本：优先取事件里的 annotation.text，退回到 iframe 内的 getSelection */
+/** Selected text: annotation.text from the event, else the iframe's getSelection */
 function readSelectionText(event: ReaderSelectionEvent): string {
   const fromParams = event.params?.annotation?.text;
   if (typeof fromParams === "string" && fromParams.trim()) return fromParams.trim();
@@ -117,43 +116,42 @@ function readSelectionText(event: ReaderSelectionEvent): string {
   return txt.trim();
 }
 
-// ---------- 弹窗 DOM（结构对齐 Obsidian 版：标题栏 + 释义区 + 按钮行） ----------
+// ---------- Popup DOM (header + definitions + buttons) ----------
 function createPopup(doc: Document, word: string, event: ReaderSelectionEvent, settings: Pick2ankiSettings): PopupState {
   const root = div(doc, "zop2a-popup");
   const viewW = doc.defaultView?.innerWidth || 800;
   const viewH = doc.defaultView?.innerHeight || 800;
-  // 面板尺寸（v1.0.3：宽度纳入设置，默认 400px；v1.0.4：同时放开宿主弹窗的宽度上限）
-  // 宽度必须是"定值"而不是 100%：宿主划词弹窗按内容 max-content 撑开，百分比会让它递归放大
+  // panel size: width comes from settings (default 400px) and the host popup limit is raised
+  // it must be a fixed value: the host sizes to max-content, so a percentage would recurse
   const width = Math.max(240, Math.min(settings.popupWidth || 400, viewW - 40));
   root.style.width = `${width}px`;
-  // 总高度上限 = min(设置值, 阅读区高度 45%)，保证弹窗永远不会盖住大半个 PDF
+  // height cap = min(setting, 45% of the reader) so the popup never covers most of the PDF
   const maxH = Math.max(140, Math.min(settings.popupMaxHeight || 260, Math.round(viewH * 0.45)));
   root.style.maxHeight = `${maxH}px`;
-  // 关键：Zotero 的 reader.css 里 `.selection-popup{max-width:198px;padding:8px}`，
-  // 宿主弹窗默认只有 198px 宽（内容区约 182px），不放开的话无论设置多大都只显示这么宽
-  // ——这正是"改了宽度设置没反应"的原因（v1.0.4 修复）。
-  // 做法：把它改成【有上限的定值】(面板宽 + 弹窗自身内边距 + 余量)，而不是 v1.0.0 那种 max-width:none：
-  //   · 定值 → 弹窗宽度可预测、绝不会被长释义撑爆（v1.0.1 那个"盖住整页"的坑不会再出现）
-  //   · !important → 无论与其它插件（如 zotero-pdf-translate 会设 max-width:none）谁先执行，都由我们收口
+  // Zotero's reader.css sets .selection-popup{max-width:198px;padding:8px}, so without
+  // raising it the width setting has no visible effect.
+  // Use a bounded value (panel width + padding) rather than max-width:none:
+  //   · predictable, long definitions cannot blow up the popup
+  //   · !important so the order relative to other plugins does not matter
   try {
     const host = doc.querySelector(".selection-popup") as HTMLElement | null;
     if (host) {
       const cap = Math.min(width + 20, viewW - 16);
       host.style.setProperty("max-width", `${cap}px`, "important");
-      log(`已放开划词弹窗宽度上限：max-width=${cap}px（面板 ${width}px）`);
+      log(`Raised the popup width limit: max-width=${cap}px (panel ${width}px)`);
     }
   } catch (e) {
-    log("放开宿主弹窗宽度上限失败（不影响查词）：" + (e instanceof Error ? e.message : String(e)));
+    log("Could not raise the popup width limit (lookup unaffected): " + (e instanceof Error ? e.message : String(e)));
   }
-  // 标题行与按钮行固定不压缩，只有释义区滚动 → 「➕ Anki」永远可见
+  // header and buttons never shrink, only definitions scroll, so "➕ Anki" stays visible
 
   const hdr = div(doc, "p2a-section-hdr");
-  hdr.appendChild(div(doc, "p2a-label", "📖 在线词典"));
+  hdr.appendChild(div(doc, "p2a-label", "📖 Dictionary"));
   hdr.appendChild(div(doc, "p2a-word", word));
   root.appendChild(hdr);
 
   const dictEl = div(doc, "p2a-text");
-  dictEl.textContent = "查询中…";
+  dictEl.textContent = "Looking up…";
   root.appendChild(dictEl);
 
   const state: PopupState = {
@@ -171,14 +169,14 @@ function createPopup(doc: Document, word: string, event: ReaderSelectionEvent, s
     seq: 0,
   };
 
-  // 原句 + 文献条目信息（不联网即可准备，写卡时用）
+  // sentence + citation (no network needed), used when writing the card
   state.sentence = resolveSentence(doc, word, settings, readPageIndex(event));
   state.itemCtx = getReaderItemContext(event.reader);
 
-  // 按钮行
+  // button row
   const btnRow = div(doc, "p2a-btn-row");
   if (settings.triggerMode === "ctrl") {
-    const lookBtn = el(doc, "button", { cls: "p2a-anki", text: "🔍 查词" });
+    const lookBtn = el(doc, "button", { cls: "p2a-anki", text: "🔍 Look up" });
     lookBtn.onclick = () => { void runLookup(state, getSettings()); };
     state.lookupBtn = lookBtn;
     btnRow.appendChild(lookBtn);
@@ -191,20 +189,20 @@ function createPopup(doc: Document, word: string, event: ReaderSelectionEvent, s
   }
   if (btnRow.childNodes.length > 0) root.appendChild(btnRow);
 
-  // 内联提示行（替代系统进度窗口：v1.0.1 起写卡成功/失败都在面板内显示，不再弹任何浮窗）
+  // inline message row (no floating windows)
   const msgEl = div(doc, "p2a-msg");
   msgEl.style.display = "none";
   root.appendChild(msgEl);
   state.msgEl = msgEl;
 
-  // 阻止指针事件冒泡到宿主弹窗：否则拖动/点击我们的内容会被 reader 当成新的划词操作
+  // keep pointer events inside, otherwise the reader treats them as a new selection
   for (const node of Array.from(root.querySelectorAll("button, .p2a-text"))) {
     keepEventsLocal(node as HTMLElement);
   }
   return state;
 }
 
-/** 让事件留在本面板内（架构参考 zotero-pdf-translate 对弹窗内控件的处理） */
+/** Stop events from leaving the panel (as zotero-pdf-translate does) */
 function keepEventsLocal(node: HTMLElement): void {
   const stop = (e: Event) => e.stopPropagation();
   node.addEventListener("pointerup", stop);
@@ -212,7 +210,7 @@ function keepEventsLocal(node: HTMLElement): void {
   node.addEventListener("dragstart", stop);
 }
 
-/** 面板内联提示（没有浮窗、不抢焦点；弹窗已关闭时静默丢弃） */
+/** Inline message (dropped silently if the popup is closed) */
 function setMessage(state: PopupState, text: string, isError = false): void {
   const node = state.msgEl;
   if (!node || !state.root.isConnected) return;
@@ -221,61 +219,59 @@ function setMessage(state: PopupState, text: string, isError = false): void {
   node.style.display = text ? "" : "none";
 }
 
-/** 释义渲染完成后回到顶部。
- *  注意：Obsidian 版是"边查边追加"（流式），所以原代码渲染后滚到底部；
- *  Zotero 版是一次性渲染完整结果，滚到底会让用户看到最后一条释义、还得手动往上翻，
- *  因此这里改为停在顶部（v1.0.2 修复）。 */
+/** Scroll back to the top after rendering.
+ *  Results are rendered in one go, so the user should start at the first definition. */
 function scrollToTop(dictEl: HTMLElement): void {
-  try { dictEl.scrollTop = 0; } catch { /* 忽略 */ }
+  try { dictEl.scrollTop = 0; } catch { /* ignore */ }
 }
 
-// ---------- 查词 ----------
+// ---------- Lookup ----------
 async function runLookup(state: PopupState, settings: Pick2ankiSettings): Promise<void> {
   const seq = ++state.seq;
-  state.dictEl.textContent = "查询中…";
+  state.dictEl.textContent = "Looking up…";
   setMessage(state, "");
   const sources = settings.onlineDictSources || [];
   if (sources.length === 0) {
-    state.dictEl.textContent = "未启用任何词典源，请在 设置 → Pick2anki → 在线词典查词 中勾选";
+    state.dictEl.textContent = "No dictionary enabled. Enable one in Settings → Pick2anki → Online dictionary lookup";
     return;
   }
   const bundle = await lookupWordOnline(state.word, sources);
-  if (seq !== state.seq || !state.root.isConnected) return; // 弹窗已关闭或已发起新查询
+  if (seq !== state.seq || !state.root.isConnected) return; // popup closed or a newer lookup started
   const has = dictHasContent(bundle);
   state.bundle = has ? bundle : null;
   empty(state.dictEl);
   renderBundleInto(state.doc, state.dictEl, bundle);
   scrollToTop(state.dictEl);
-  // 可选自动写卡（与 Obsidian 版同语义）
+  // optional automatic card
   if (has && settings.ankiEnabled && settings.ankiAutoAdd) {
     await addSelectionToAnki(state, getSettings());
   }
 }
 
-// ---------- 写卡（全程静默：只在面板内更新按钮状态与一行提示，不弹系统浮窗） ----------
+// ---------- Card writing (only the button state and one inline line change) ----------
 async function addSelectionToAnki(state: PopupState, settings: Pick2ankiSettings): Promise<void> {
   if (state.adding) return;
   const word = state.word.trim();
-  if (!word) { setMessage(state, "请先选中一个单词/短语", true); return; }
-  if (!canUseOnlineDict(word)) { setMessage(state, "仅英文单词/短语可写入 Anki 卡片", true); return; }
-  if (!settings.ankiEnabled) { setMessage(state, "Anki 写卡未启用：设置 → Pick2anki → 写入 Anki 单词卡", true); return; }
-  if (!settings.ankiDeck || !settings.ankiNoteType) { setMessage(state, "请先在设置中配置目标牌组与模板", true); return; }
-  if ((settings.onlineDictSources || []).length === 0) { setMessage(state, "未启用任何词典源：设置 → Pick2anki → 在线词典查词", true); return; }
+  if (!word) { setMessage(state, "Select a word or phrase first", true); return; }
+  if (!canUseOnlineDict(word)) { setMessage(state, "Only English words or phrases can be added to Anki", true); return; }
+  if (!settings.ankiEnabled) { setMessage(state, "Anki cards are disabled: Settings → Pick2anki → Anki cards", true); return; }
+  if (!settings.ankiDeck || !settings.ankiNoteType) { setMessage(state, "Choose a target deck and note type in settings first", true); return; }
+  if ((settings.onlineDictSources || []).length === 0) { setMessage(state, "No dictionary enabled: Settings → Pick2anki → Online dictionary lookup", true); return; }
 
   state.adding = true;
-  setAnkiButton(state, "busy", "准备…");
+  setAnkiButton(state, "busy", "Preparing…");
   setMessage(state, "");
   try {
     let bundle = state.bundle;
     if (!bundle) {
-      setAnkiButton(state, "busy", "查词…");
+      setAnkiButton(state, "busy", "Looking up…");
       const b = await lookupWordOnline(word, settings.onlineDictSources);
       bundle = dictHasContent(b) ? b : null;
       state.bundle = bundle;
     }
     if (!bundle) {
       setAnkiButton(state, "err");
-      setMessage(state, `词典未查到「${word}」的释义，未写入卡片（可检查网络或更换词典源）`, true);
+      setMessage(state, `No definition found for "${word}", card not written (check the network or try another dictionary)`, true);
       return;
     }
     const input: CardInput = {
@@ -287,29 +283,29 @@ async function addSelectionToAnki(state: PopupState, settings: Pick2ankiSettings
       cite: settings.showCite ? (state.itemCtx?.cite || undefined) : undefined,
       bundle,
     };
-    // 各阶段回显到按钮上（音频下载/上传最慢，用户能看出在做什么）
+    // show each stage on the button (audio is the slowest)
     const res = await addWordCard(settings, input, undefined, (stage) => {
       setAnkiButton(state, "busy", stage);
     });
     if (!res.ok) {
       setAnkiButton(state, "err");
-      setMessage(state, "Anki 写入失败：" + res.message, true);
+      setMessage(state, "Failed to add to Anki: " + res.message, true);
     } else if (res.skipped) {
       setAnkiButton(state, "dup");
-      setMessage(state, `「${word}」已存在，已跳过`);
+      setMessage(state, `"${word}" already exists, skipped`);
     } else if (res.added) {
       setAnkiButton(state, "ok");
-      setMessage(state, ""); // 成功保持静默，按钮变 ✔ 即反馈
+      setMessage(state, ""); // the ✔ on the button is the feedback
     }
   } catch (e) {
     setAnkiButton(state, "err");
-    setMessage(state, "Anki 写入失败：" + (e instanceof Error ? e.message : String(e)), true);
+    setMessage(state, "Failed to add to Anki: " + (e instanceof Error ? e.message : String(e)), true);
   } finally {
     state.adding = false;
   }
 }
 
-/** 弹窗 Anki 按钮状态：busy=⏳ 阶段名 / ok=✔ / dup=↺ / err=➕ */
+/** Anki button state: busy=⏳ stage / ok=✔ / dup=↺ / err=➕ */
 function setAnkiButton(state: PopupState, st: "busy" | "ok" | "dup" | "err", stage = ""): void {
   const btn = state.ankiBtn;
   if (!btn) return;
@@ -325,7 +321,7 @@ function setAnkiButton(state: PopupState, st: "busy" | "ok" | "dup" | "err", sta
     btn.textContent = "✔ Anki";
     btn.classList.add("p2a-anki-ok");
   } else if (st === "dup") {
-    btn.textContent = "↺ 已有";
+    btn.textContent = "↺ Exists";
     btn.classList.add("p2a-anki-dup");
   } else {
     btn.textContent = "➕ Anki";
@@ -333,8 +329,8 @@ function setAnkiButton(state: PopupState, st: "busy" | "ok" | "dup" | "err", sta
   }
 }
 
-// ---------- 原句：从 PDF 文本层取包含该词的句子（失败回退选中文本） ----------
-/** reader 类型：'pdf' | 'epub' | 'snapshot'（Zotero 的 reader.type，7/10 都有） */
+// ---------- Sentence from the PDF text layer (falls back to the selection) ----------
+/** reader type: 'pdf' | 'epub' | 'snapshot' */
 function readReaderType(reader: any): string {
   try {
     return String(reader?.type || "");
@@ -343,16 +339,15 @@ function readReaderType(reader: any): string {
   }
 }
 
-/** 划词事件里 annotation.position.pageIndex（0 基页码；EPUB 是 CFI，没有这个字段） */
+/** annotation.position.pageIndex (0-based; EPUB uses a CFI and has none) */
 function readPageIndex(event: ReaderSelectionEvent): number | undefined {
   const pos = (event.params?.annotation as { position?: { pageIndex?: number } } | undefined)?.position;
   return typeof pos?.pageIndex === "number" ? pos.pageIndex : undefined;
 }
 
 /**
- * 取"原句"：优先从 PDF 文本层里截包含该词的完整句子，取不到就回退为选中文本本身。
- * v1.0.6 起改用 page-text.ts（按 [data-page-number] + .textLayer 定位，且会钻进内层 iframe）——
- * 之前的实现只查了阅读器自身文档，所以永远取不到文本层、只能回退成那个单词。
+ * The sentence containing the word from the PDF text layer, else the selected text.
+ * See page-text.ts for how the layer is located.
  */
 function resolveSentence(
   doc: Document,
@@ -364,28 +359,28 @@ function resolveSentence(
   try {
     const res = extractPageSentence(doc, word, pageIndex, 220);
     if (!res) {
-      log(`原句扩写：未取到句子（pageIndex=${pageIndex ?? "无"}）→ 回退为选中文本`);
+      log(`Sentence expansion: nothing found (pageIndex=${pageIndex ?? "none"}), using the selection`);
       return word;
     }
     if (!res.sentence) {
-      log("原句扩写：" + res.detail + " → 回退为选中文本");
+      log("Sentence expansion: " + res.detail + ", using the selection");
       return word;
     }
-    // 校验：句子必须真的含该词（容忍拼接空格），且长度合理
+    // the sentence must contain the word (ignoring joining spaces) and be reasonably short
     const okContains = sentenceContains(res.sentence, word)
       || res.sentence.toLowerCase().replace(/\s+/g, "").includes(word.toLowerCase().replace(/\s+/g, ""));
     if (okContains && res.sentence.length <= 400) {
-      log("原句扩写成功：" + res.detail + " → " + res.sentence.slice(0, 80));
+      log("Sentence expanded: " + res.detail + " → " + res.sentence.slice(0, 80));
       return res.sentence;
     }
-    log("原句扩写结果未通过校验（不含目标词或过长）→ 回退为选中文本");
+    log("Expanded sentence rejected (word missing or too long), using the selection");
   } catch (e) {
-    log("原句扩写失败（回退为选中文本）：" + (e instanceof Error ? e.message : String(e)));
+    log("Sentence expansion failed, using the selection: " + (e instanceof Error ? e.message : String(e)));
   }
   return word;
 }
 
-// ---------- 样式注入（reader 是独立 iframe，直接插 <style> 最稳） ----------
+// ---------- Style injection (the reader is a separate iframe) ----------
 function injectStyles(doc: Document): void {
   try {
     if (doc.getElementById?.(READER_CSS_ID)) return;
@@ -393,6 +388,6 @@ function injectStyles(doc: Document): void {
     style.textContent = readerCssText();
     (doc.head || doc.documentElement)?.appendChild(style);
   } catch (e) {
-    log("样式注入失败：" + (e instanceof Error ? e.message : String(e)));
+    log("Style injection failed: " + (e instanceof Error ? e.message : String(e)));
   }
 }

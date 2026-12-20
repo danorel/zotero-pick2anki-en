@@ -1,7 +1,7 @@
-// ============ 适配器：牛津高阶学习者词典（英英，HTML 尽力解析） ============
+// ============ Adapter: Oxford Advanced Learner's Dictionary (English, best-effort HTML) ============
 import type { DictAdapter, DictDefinition, DictResult } from "./dict-types";
 import { ONLINE_DICT_NAMES } from "./settings";
-import { absUrl, clean, fetchText, friendlyPos, joinPhonetic, parseHtml, slugify } from "./dict-utils";
+import { absUrl, clean, fetchText, posPretty, joinPhonetic, parseHtml, slugify } from "./dict-utils";
 
 const entryUrls = (word: string): string[] => {
   const base = `https://www.oxfordlearnersdictionaries.com/definition/english/${slugify(word)}`;
@@ -23,7 +23,7 @@ export const oxfordAdapter: DictAdapter = {
         lastErr = e instanceof Error ? e.message : String(e);
       }
     }
-    console.warn("[pick2anki] 牛津未查询到，词条:", word, lastErr);
+    console.warn("[pick2anki] Oxford found nothing for:", word, lastErr);
     return null;
   },
 };
@@ -33,7 +33,7 @@ function parseToDict(word: string, html: string, url: string): DictResult | null
   const body = doc.body ? doc.body.textContent || "" : "";
   if (doc.querySelector("title")?.textContent?.includes("404") || !body || body.length < 200) return null;
 
-  // 音标 + 音频（.phons_br / .phons_n_am 内含 .sound[data-src-mp3] 与 .phon）
+  // phonetics + audio (.sound[data-src-mp3] and .phon inside .phons_br / .phons_n_am)
   let ukPron = "", usPron = "", ukAudio = "", usAudio = "";
   let phonSections = Array.from(doc.querySelectorAll(".phons_br, .phons_n_am"));
   if (phonSections.length === 0) phonSections = Array.from(doc.querySelectorAll(".pron-uk, .pron-us"));
@@ -47,7 +47,7 @@ function parseToDict(word: string, html: string, url: string): DictResult | null
     if (/uk/i.test(cls)) { ukPron = ukPron || txt; ukAudio = ukAudio || au; }
     else if (/us|ame|n_am/i.test(cls)) { usPron = usPron || txt; usAudio = usAudio || au; }
   }
-  // 页面所有 data-src-mp3（缺文案时仅提供发音）
+  // any data-src-mp3 on the page (audio only when there is no transcription)
   let phonetic = ukPron || usPron ? joinPhonetic(ukPron, usPron) : undefined;
   let audioUrl: DictResult["audioUrl"] = ukAudio || usAudio ? { uk: ukAudio || undefined, us: usAudio || undefined } : undefined;
   if (!phonetic && !audioUrl) {
@@ -57,12 +57,12 @@ function parseToDict(word: string, html: string, url: string): DictResult | null
     }
   }
 
-  // 词性（页头 <span class="pos">，如 noun / verb）
+  // part of speech (page header <span class="pos">)
   let posGlobal = "";
   const posEl = doc.querySelector(".pos, .top-container .pos, .webtop .pos");
-  if (posEl) posGlobal = friendlyPos(clean(posEl.textContent).replace(/^\./, ""));
+  if (posEl) posGlobal = posPretty(clean(posEl.textContent).replace(/^\./, ""));
 
-  // 释义：li.sense（含 .def 与 .x 例句）
+  // definitions: li.sense (.def and .x examples)
   const defs: DictDefinition[] = [];
   const seen = new Set<string>();
   for (const el of Array.from(doc.querySelectorAll("li.sense, .senses_multiple > li, .senses > li, section .sense, .entry .sense"))) {
@@ -78,7 +78,7 @@ function parseToDict(word: string, html: string, url: string): DictResult | null
     defs.push(d);
   }
   if (defs.length === 0) {
-    // 直接收 .def
+    // fall back to every .def
     for (const d of Array.from(doc.querySelectorAll(".def"))) {
       const t = clean(d.textContent);
       if (t) defs.push({ pos: posGlobal || undefined, meaning: t });

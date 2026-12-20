@@ -1,8 +1,7 @@
-// ============ 设置持久化（Zotero 偏好 ↔ Pick2ankiSettings） ============
-// Obsidian 版把整个设置对象存在 data.json；Zotero 插件没有这个概念，改用 Zotero 偏好
-// （about:config 里的 extensions.zotero.zoteropick2anki.*），一个键对应一个设置项，
-// 键名与 Obsidian 版 schema 完全一致；数组/对象（onlineDictSources / ankiFieldMap）
-// 以 JSON 字符串存放，以便迁移时逐键对照。
+// ============ Settings persistence (Zotero prefs ↔ Pick2ankiSettings) ============
+// Each setting is one pref under extensions.zotero.zoteropick2anki.*,
+// with the same key names as the Obsidian plugin's data.json. Arrays and objects
+// (onlineDictSources / ankiFieldMap) are stored as JSON strings.
 import { config } from "../../package.json";
 import type { AnkiFieldSource, OnlineDictSource, Pick2ankiSettings } from "./settings";
 import { ANKI_FIELD_SOURCES, DEFAULT_SETTINGS, ONLINE_DICT_SOURCES } from "./settings";
@@ -10,7 +9,7 @@ import { log } from "./env";
 
 const PREFIX = config.prefsPrefix;
 
-/** 需要 JSON 序列化存储的键（Zotero 偏好只支持 bool / int / string / 浮点） */
+/** Keys stored as JSON (Zotero prefs support only bool / int / string / float) */
 const JSON_KEYS: ReadonlyArray<keyof Pick2ankiSettings> = ["onlineDictSources", "ankiFieldMap"];
 
 type ZoteroPrefs = {
@@ -21,11 +20,11 @@ type ZoteroPrefs = {
 
 function prefs(): ZoteroPrefs {
   const p = (globalThis as unknown as { Zotero?: { Prefs?: unknown } }).Zotero?.Prefs as ZoteroPrefs | undefined;
-  if (!p) throw new Error("Zotero.Prefs 不可用（本模块只能在 Zotero 插件环境内调用）");
+  if (!p) throw new Error("Zotero.Prefs is unavailable (this module only works inside Zotero)");
   return p;
 }
 
-/** 读单个偏好原始值 */
+/** Read one raw pref */
 function readRaw(key: string): unknown {
   try {
     return prefs().get(`${PREFIX}.${key}`, true);
@@ -34,11 +33,11 @@ function readRaw(key: string): unknown {
   }
 }
 
-/** 写单个偏好原始值（undefined → 清除，回到默认） */
+/** Write one raw pref (undefined clears it) */
 function writeRaw(key: string, value: unknown): void {
   const full = `${PREFIX}.${key}`;
   if (value === undefined || value === null) {
-    try { prefs().clear(full, true); } catch { /* 已不存在则忽略 */ }
+    try { prefs().clear(full, true); } catch { /* already gone */ }
     return;
   }
   prefs().set(full, value, true);
@@ -47,7 +46,7 @@ function writeRaw(key: string, value: unknown): void {
 function encode(key: keyof Pick2ankiSettings, value: unknown): string | number | boolean | undefined {
   if (value === undefined || value === null) return undefined;
   if (JSON_KEYS.includes(key)) return JSON.stringify(value);
-  if (typeof value === "number") return Math.round(value); // Zotero 偏好 int
+  if (typeof value === "number") return Math.round(value); // Zotero int pref
   if (typeof value === "boolean") return value;
   return String(value);
 }
@@ -70,17 +69,17 @@ function decode<K extends keyof Pick2ankiSettings>(key: K, raw: unknown): Pick2a
   return String(raw) as Pick2ankiSettings[K];
 }
 
-// 说明：这里刻意不缓存设置对象（见 getSettings 的注释）。
+// The settings object is deliberately not cached (see getSettings).
 
-/** 规范化：过滤非法词典源/字段映射、补齐空值。
- *  load 与 save 都走这里，保证「写进偏好的就是合法值」，导入非法 JSON 也不会污染设置。 */
+/** Normalise: drop unknown dictionary ids and field map keys, fill defaults.
+ *  Used by load and save, so only valid values are stored, even after a bad import. */
 function normalize(input: Pick2ankiSettings): Pick2ankiSettings {
   const out: Pick2ankiSettings = { ...DEFAULT_SETTINGS, ...input };
-  // 词典源：过滤非法 id；空数组则回落到默认（与 Obsidian 版 loadSettings 一致）
+  // dictionaries: drop unknown ids; an empty list falls back to the default
   const srcs = (Array.isArray(out.onlineDictSources) ? out.onlineDictSources : [])
     .filter((s): s is OnlineDictSource => (ONLINE_DICT_SOURCES as string[]).includes(s));
   out.onlineDictSources = srcs.length > 0 ? srcs : [...DEFAULT_SETTINGS.onlineDictSources];
-  // 字段映射：只保留合法的内容源键
+  // field map: keep known content keys only
   const map = (out.ankiFieldMap && typeof out.ankiFieldMap === "object") ? out.ankiFieldMap : {};
   const cleanMap: Partial<Record<AnkiFieldSource, string>> = {};
   for (const src of ANKI_FIELD_SOURCES) {
@@ -104,7 +103,7 @@ function normalize(input: Pick2ankiSettings): Pick2ankiSettings {
   return out;
 }
 
-/** 读取全部设置（合并默认值 + 规范化，语义对齐 Obsidian 版 loadSettings） */
+/** Load all settings (defaults + normalisation) */
 export function loadSettings(): Pick2ankiSettings {
   const raw: Pick2ankiSettings = { ...DEFAULT_SETTINGS };
   const keys = Object.keys(DEFAULT_SETTINGS) as Array<keyof Pick2ankiSettings>;
@@ -115,14 +114,13 @@ export function loadSettings(): Pick2ankiSettings {
   return normalize(raw);
 }
 
-/** 当前设置。
- *  注意：每次都从 Zotero 偏好现读（不缓存）——插件本体与设置面板是两个独立的 bundle，
- *  各自缓存会让面板改完设置后、弹窗仍用旧值（Zotero.Prefs 是内存读取，开销可忽略）。 */
+/** Current settings, read from prefs on every call: the plugin and the preference pane
+ *  must not see stale cached values. */
 export function getSettings(): Pick2ankiSettings {
   return loadSettings();
 }
 
-/** 写回全部设置（先规范化，再逐键落盘） */
+/** Save all settings (normalised, then written key by key) */
 export function saveSettings(patch?: Partial<Pick2ankiSettings>): Pick2ankiSettings {
   const next = normalize({ ...getSettings(), ...(patch || {}) });
   const keys = Object.keys(DEFAULT_SETTINGS) as Array<keyof Pick2ankiSettings>;
@@ -132,38 +130,37 @@ export function saveSettings(patch?: Partial<Pick2ankiSettings>): Pick2ankiSetti
   return next;
 }
 
-/** 更新单个设置项并立即持久化（同样先规范化，例如过滤非法的字段映射键） */
+/** Update and persist one setting (normalised) */
 export function setSetting<K extends keyof Pick2ankiSettings>(key: K, value: Pick2ankiSettings[K]): void {
   const next = normalize({ ...getSettings(), [key]: value });
   writeRaw(key as string, encode(key, next[key]));
 }
 
-/** 恢复默认值：清空所有插件偏好，随即回落到 addon/prefs.js 里声明的默认值 */
+/** Restore defaults by clearing all prefs (addon/prefs.js values apply) */
 export function resetSettings(): Pick2ankiSettings {
   const keys = Object.keys(DEFAULT_SETTINGS) as Array<keyof Pick2ankiSettings>;
   for (const key of keys) writeRaw(key as string, undefined);
   return loadSettings();
 }
 
-/** 导出为 JSON 字符串（备份 / 排查问题用） */
+/** Export as JSON (backup / troubleshooting) */
 export function exportSettingsJson(): string {
   return JSON.stringify(getSettings(), null, 2);
 }
 
 /**
- * 从 JSON 导入设置。
- * 支持两种来源：本插件导出的 JSON；以及 Obsidian 版 Pick2anki 的
- * `.obsidian/plugins/pick-to-anki/data.json`（键名一致，可直接粘贴导入）。
+ * Import settings from JSON: either an export from this plugin or the Obsidian plugin's
+ * `.obsidian/plugins/pick-to-anki/data.json` (same key names).
  */
 export function importSettingsJson(json: string): { ok: boolean; message: string; applied: number } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch (e) {
-    return { ok: false, message: "JSON 解析失败：" + (e instanceof Error ? e.message : String(e)), applied: 0 };
+    return { ok: false, message: "Invalid JSON: " + (e instanceof Error ? e.message : String(e)), applied: 0 };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, message: "JSON 内容不是设置对象", applied: 0 };
+    return { ok: false, message: "The JSON is not a settings object", applied: 0 };
   }
   const data = parsed as Record<string, unknown>;
   const keys = Object.keys(DEFAULT_SETTINGS) as Array<keyof Pick2ankiSettings>;
@@ -176,8 +173,8 @@ export function importSettingsJson(json: string): { ok: boolean; message: string
     patch[key as string] = decoded;
     applied++;
   }
-  if (applied === 0) return { ok: false, message: "没有识别到任何设置项（请确认粘贴的是 data.json 内容）", applied: 0 };
+  if (applied === 0) return { ok: false, message: "No settings recognised (is this the data.json content?)", applied: 0 };
   const saved = saveSettings(patch as Partial<Pick2ankiSettings>);
-  log(`导入设置完成，共应用 ${applied} 项：${saved.onlineDictSources.join(",")}`);
-  return { ok: true, message: `已导入 ${applied} 项设置`, applied };
+  log(`Imported ${applied} settings: ${saved.onlineDictSources.join(",")}`);
+  return { ok: true, message: `Imported ${applied} settings`, applied };
 }

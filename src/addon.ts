@@ -1,4 +1,4 @@
-// ============ 插件实例（挂到 Zotero.<addonInstance>，供面板/调试台访问） ============
+// ============ Plugin instance (Zotero.<addonInstance>, used by the pane and console) ============
 import { config } from "../package.json";
 import hooks from "./hooks";
 import { api } from "./modules/api";
@@ -11,9 +11,9 @@ class Addon {
     env: "development" | "production";
     initialized: boolean;
   };
-  /** 生命周期钩子（bootstrap.js 通过 Zotero.<addonInstance>.hooks.* 调用） */
+  /** Lifecycle hooks (bootstrap.js calls Zotero.<addonInstance>.hooks.*) */
   public hooks: typeof hooks;
-  /** 对外 API：设置面板 onload 里调用 Zotero.<addonInstance>.api.* */
+  /** Public API: the preference pane's onload calls Zotero.<addonInstance>.api.* */
   public api: Pick2ankiApi;
 
   constructor() {

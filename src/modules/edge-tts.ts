@@ -1,37 +1,29 @@
-// ============ Edge TTS（微软大声朗读通道） ============
-// 协议逐字节对齐 edge-tts 7.2.7（已实测日/韩/俄合成成功）：
-// - Sec-MS-GEC 鉴权（Windows ticks 300s 对齐 + SHA256）
-// - 请求头：Edge UA + chrome-extension Origin + MUID cookie（缺一则 403）
-// - X-Timestamp 用 JS 风格日期，SSML 消息的时间戳尾部追加 Z（微软服务端怪癖）
+// ============ Edge TTS (Microsoft read-aloud endpoint) ============
+// Protocol follows edge-tts 7.2.7:
+// - Sec-MS-GEC auth (Windows ticks rounded to 300s + SHA256)
+// - headers: Edge UA + chrome-extension Origin + MUID cookie (403 if any is missing)
+// - X-Timestamp is a JS-style date; the SSML message timestamp ends with Z (server quirk)
 //
-// 【移植说明】鉴权/SSML 逻辑与 Pick2anki 原版完全一致，仅替换了运行环境相关的部分：
-//   1) Node 的 ws → 浏览器 WebSocket（on("open") → onopen；二进制帧用 binaryType="arraybuffer" 读取）
-//   2) Node 的 crypto（sha256 / randomBytes）→ 纯 TS sha256.ts + env.randomHex
-//   3) 返回值由 Blob 改为 Uint8Array（Zotero 插件沙箱不保证存在 Blob 构造函数）
-//   4) window.setTimeout → env.setTimer（沙箱里没有全局 window）
+// Auth and SSML match the original Pick2anki; only the runtime-specific parts differ:
+//   1) Node ws → browser WebSocket (onopen; binary frames via binaryType="arraybuffer")
+//   2) Node crypto → sha256.ts + env.randomHex
+//   3) returns Uint8Array instead of Blob (no Blob guaranteed in the sandbox)
+//   4) window.setTimeout → env.setTimer (no global window)
 import { clearTimer, getWebSocketCtor, randomHex, randomHexUpper, setTimer } from "./env";
 import { sha256Hex } from "./sha256";
 
 const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM_FULL_VERSION = "143.0.3650.75";
-const WIN_EPOCH = 11644473600; // Unix → Windows file time 纪元差（秒）
+const WIN_EPOCH = 11644473600; // Unix → Windows file time epoch offset (seconds)
 const WSS_URL = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
 const OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3";
 
-/** 各语言 Edge 神经音色（女/男，全部实测可用） */
-export const EDGE_VOICES: Record<string, { female: string; male: string }> = {
-  zh: { female: "zh-CN-XiaoxiaoNeural", male: "zh-CN-YunxiNeural" },
+/** English Edge neural voices (female / male) */
+export const EDGE_VOICES = {
   en: { female: "en-US-AriaNeural", male: "en-US-GuyNeural" },
-  ja: { female: "ja-JP-NanamiNeural", male: "ja-JP-KeitaNeural" },
-  ko: { female: "ko-KR-SunHiNeural", male: "ko-KR-InJoonNeural" },
-  ru: { female: "ru-RU-SvetlanaNeural", male: "ru-RU-DmitryNeural" },
-  fr: { female: "fr-FR-DeniseNeural", male: "fr-FR-HenriNeural" },
-  de: { female: "de-DE-KatjaNeural", male: "de-DE-ConradNeural" },
-  es: { female: "es-ES-ElviraNeural", male: "es-ES-AlvaroNeural" },
-  pt: { female: "pt-PT-RaquelNeural", male: "pt-PT-DuarteNeural" },
 };
 
-/** Sec-MS-GEC：SHA256((unix+WIN_EPOCH 对齐300s)×10^7 + token) 大写 hex */
+/** Sec-MS-GEC: SHA256((unix+WIN_EPOCH rounded to 300s)×10^7 + token), upper-case hex */
 function secMsGec(): string {
   let ticks = Date.now() / 1000 + WIN_EPOCH;
   ticks -= ticks % 300;
@@ -39,7 +31,7 @@ function secMsGec(): string {
   return sha256Hex(`${ticks.toFixed(0)}${TRUSTED_CLIENT_TOKEN}`).toUpperCase();
 }
 
-/** JS Date#toString 风格 UTC 时间串 */
+/** UTC time in JS Date#toString style */
 function jsDateUtc(): string {
   const d = new Date();
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -59,17 +51,17 @@ function pct(v: number): string {
 }
 
 function buildUrl(): string {
-  // 原版用 crypto.randomBytes(16).toString("hex")
+  // random connection id
   return `${WSS_URL}?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}`
     + `&ConnectionId=${randomHex(16)}&Sec-MS-GEC=${secMsGec()}&Sec-MS-GEC-Version=1-${CHROMIUM_FULL_VERSION}`;
 }
 
 /**
- * 浏览器的 WebSocket 不能自定义请求头，而 Edge TTS 要求带 muid cookie
- * （Node 版通过 ws 的 { headers } 设置）。这里改用 Cookie 服务把 muid 写进
- * speech.platform.bing.com 的 cookie 罐，握手时由浏览器自动带上。
- * 注意：Origin / User-Agent 无法伪装，服务端若因此拒绝，Edge TTS 兜底会失败——
- * 此时 anki.ts 还有一层 HTTP 兜底发音，见 storeAudio()。
+ * The browser WebSocket cannot set headers, but Edge TTS needs the muid cookie, so it is
+ * written through the cookie service into the speech.platform.bing.com jar and sent
+ * with the handshake.
+ * Origin / User-Agent cannot be spoofed; if the server rejects the connection because of
+ * that, this fallback fails and the card is written without audio.
  */
 function ensureMuidCookie(): void {
   try {
@@ -80,17 +72,17 @@ function ensureMuidCookie(): void {
     const value = randomHexUpper(16);
     const expiry = Math.floor(Date.now() / 1000) + 3600;
     try {
-      // Firefox 115+ 签名：add(host, path, name, value, isSecure, isHttpOnly, isSession, expiry, originAttributes, sameSite, scheme)
+      // Firefox 115+ signature: add(host, path, name, value, isSecure, isHttpOnly, isSession, expiry, originAttributes, sameSite, scheme)
       Services.cookies.add(host, "/", "muid", value, true, false, false, expiry, {}, Ci.nsICookie.SAMESITE_NONE, Ci.nsICookie.SCHEME_HTTPS);
     } catch {
       Services.cookies.add(host, "/", "muid", value, true, false, false, expiry, {});
     }
   } catch {
-    // cookie 注入失败不致命：继续尝试连接，由服务端 403 决定
+    // cookie failure is not fatal: try to connect and let the server decide
   }
 }
 
-/** 请求头里能设置的都保留（UA/Origin/Cookie 由浏览器接管，见 ensureMuidCookie 注释） */
+/** Headers that can be set (UA/Origin/Cookie are handled by the browser) */
 function buildHeaders(): Record<string, string> {
   return {
     "Accept-Language": "en-US,en;q=0.9",
@@ -108,19 +100,19 @@ function configMsg(): string {
 function ssmlMsg(text: string, voice: string, rate: number, pitch: number): string {
   const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>`
     + `<voice name='${voice}'><prosody pitch='${pct(pitch)}' rate='${pct(rate)}' volume='+0%'>${escapeXml(text)}</prosody></voice></speak>`;
-  // 注意：SSML 消息的时间戳尾部必须追加 Z（微软服务端怪癖，config 消息不要加）
+  // the SSML timestamp needs a trailing Z (server quirk; not for the config message)
   return `X-RequestId:${randomHexUpper(16)}\r\nContent-Type:application/ssml+xml\r\n`
     + `X-Timestamp:${jsDateUtc()}Z\r\nPath:ssml\r\n\r\n${ssml}`;
 }
 
-/** ASCII 解码（协议头都是 ASCII，避免依赖 TextDecoder） */
+/** ASCII decode (protocol headers are ASCII, so TextDecoder is not needed) */
 function asciiDecode(bytes: Uint8Array): string {
   let out = "";
   for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
   return out;
 }
 
-/** 二进制帧 → Uint8Array（ArrayBuffer / TypedArray / Blob 三种可能都处理） */
+/** Binary frame → Uint8Array (ArrayBuffer, TypedArray or Blob) */
 async function toBytes(data: unknown): Promise<Uint8Array | null> {
   if (Object.prototype.toString.call(data) === "[object ArrayBuffer]") return new Uint8Array(data as ArrayBuffer);
   if (ArrayBuffer.isView(data)) {
@@ -133,20 +125,20 @@ async function toBytes(data: unknown): Promise<Uint8Array | null> {
 }
 
 /**
- * 调用 Edge TTS 合成整段文本，返回 mp3 字节；失败抛错（网络/超时/服务端错误）
- * （原版返回 Blob，这里返回 Uint8Array，见文件头移植说明）
+ * Synthesise the text with Edge TTS and return mp3 bytes; throws on failure
+ * (returns Uint8Array, see the header note)
  */
 export function edgeSynth(text: string, voice: string, rate: number, pitch: number, timeoutMs = 20000): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     const WS = getWebSocketCtor();
-    if (!WS) { reject(new Error("当前环境不支持 WebSocket，无法使用 Edge TTS 发音")); return; }
+    if (!WS) { reject(new Error("WebSocket is not supported, Edge TTS is unavailable")); return; }
 
     const chunks: Uint8Array[] = [];
     let settled = false;
-    let queue: Promise<void> = Promise.resolve(); // 保证二进制帧按顺序入队
+    let queue: Promise<void> = Promise.resolve(); // keeps binary frames in order
     const ws = new WS(buildUrl());
     const timer = setTimer(() => {
-      if (!settled) { settled = true; try { ws.close(); } catch { /* Expected */ } reject(new Error("多语言语音超时")); }
+      if (!settled) { settled = true; try { ws.close(); } catch { /* Expected */ } reject(new Error("Edge TTS timed out")); }
     }, timeoutMs);
 
     const finish = (ok: boolean, err?: string) => {
@@ -161,7 +153,7 @@ export function edgeSynth(text: string, voice: string, rate: number, pitch: numb
         for (const c of chunks) { out.set(c, off); off += c.length; }
         resolve(out);
       } else {
-        reject(new Error(err || "多语言语音无音频返回"));
+        reject(new Error(err || "Edge TTS returned no audio"));
       }
     };
 
@@ -171,7 +163,7 @@ export function edgeSynth(text: string, voice: string, rate: number, pitch: numb
         ws.send(configMsg());
         ws.send(ssmlMsg(text, voice, rate, pitch));
       } catch (e) {
-        finish(false, `多语言语音发送失败: ${e instanceof Error ? e.message : String(e)}`);
+        finish(false, `Edge TTS send failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
     ws.onmessage = (ev: { data?: unknown }) => {
@@ -180,7 +172,7 @@ export function edgeSynth(text: string, voice: string, rate: number, pitch: numb
         if (data.includes("Path:turn.end")) finish(true);
         return;
       }
-      // 二进制帧：先解析头，再取音频负载（异步读取时用队列保序）
+      // binary frame: parse the header, then take the audio payload (queued to keep order)
       queue = queue.then(async () => {
         const bytes = await toBytes(data);
         if (!bytes || bytes.length < 2) return;
@@ -190,12 +182,12 @@ export function edgeSynth(text: string, voice: string, rate: number, pitch: numb
           const payload = bytes.subarray(2 + headerLen);
           if (payload.length > 0) chunks.push(payload.slice());
         }
-      }).catch(() => { /* 单帧解析失败忽略 */ });
+      }).catch(() => { /* ignore a bad frame */ });
     };
     ws.onerror = (e: unknown) => {
-      const msg = (e as { message?: string })?.message || "未知错误";
-      finish(false, `多语言语音连接失败: ${msg}`);
+      const msg = (e as { message?: string })?.message || "unknown error";
+      finish(false, `Edge TTS connection failed: ${msg}`);
     };
-    ws.onclose = (ev: { code?: number }) => { if (chunks.length === 0) finish(false, `多语言语音连接关闭 (${ev?.code ?? 0})`); };
+    ws.onclose = (ev: { code?: number }) => { if (chunks.length === 0) finish(false, `Edge TTS connection closed (${ev?.code ?? 0})`); };
   });
 }

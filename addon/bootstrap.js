@@ -1,8 +1,8 @@
 /**
- * Zotero 插件引导脚本（bootstrap.js）
- * 与 windingwind/zotero-plugin-template（AGPL-3.0）的 bootstrap.js 结构一致，
- * 该结构本身来自 Zotero 官方 "Make It Red" 示例（https://github.com/zotero/make-it-red）。
- * 职责：注册 chrome:// 资源包 → 用 loadSubScript 加载打包后的插件入口 → 调用生命周期钩子。
+ * Zotero plugin bootstrap script (bootstrap.js)
+ * Same structure as bootstrap.js in windingwind/zotero-plugin-template (AGPL-3.0),
+ * which comes from Zotero's "Make It Red" example (https://github.com/zotero/make-it-red).
+ * Registers the chrome:// package, loads the bundled entry with loadSubScript, calls lifecycle hooks.
  */
 
 var chromeHandle;
@@ -19,8 +19,8 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   ]);
 
   /**
-   * 插件沙箱的全局根对象：挂在上面的变量对所有子模块可见，
-   * 同时把 rootURI 传给插件代码（见 src/index.ts 与 typings/global.d.ts）。
+   * Global root of the plugin sandbox: variables set here are visible to all modules.
+   * Also passes rootURI to the plugin code (see src/index.ts and typings/global.d.ts).
    */
   const ctx = { rootURI };
   ctx._globalThis = ctx;

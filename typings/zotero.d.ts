@@ -1,19 +1,19 @@
-// ============ 最小 Zotero 全局类型声明 ============
-// 为什么不直接用 zotero-types：
-//   1) 它会拉两个 git 依赖（zotero/epub.js、zotero-plugin-dev/zotero-pdfjs-types），
-//      `npm install` 需要能执行 git clone，内网/受限环境常失败；
-//   2) 它自带的 Gecko DOM 类型会覆盖 lib.dom.d.ts（querySelectorAll 的元素类型退化为 unknown），
-//      使从 Pick2anki 原样移植的页面解析代码无法通过类型检查，而那部分代码要求“一字不改”。
-// 这里只声明本插件实际用到的 API，签名对照 Zotero 官方文档 / Zotero 源码与 zotero-types 的声明。
+// ============ Minimal Zotero type declarations ============
+// Why not zotero-types:
+//   1) it pulls two git dependencies (zotero/epub.js, zotero-plugin-dev/zotero-pdfjs-types),
+//      so `npm install` needs git clone, which often fails in restricted environments;
+//   2) its Gecko DOM types override lib.dom.d.ts (querySelectorAll elements become unknown),
+//      which breaks type checking of the page parsing code ported from Pick2anki.
+// Only the APIs this plugin uses are declared.
 
-/** Zotero.HTTP.request 的选项（本插件只用到这几个） */
+/** Options of Zotero.HTTP.request (only those used here) */
 interface ZoteroHTTPOptions {
   body?: string;
   headers?: Record<string, string>;
   responseType?: "text" | "json" | "arraybuffer" | "document";
   timeout?: number;
   followRedirects?: boolean;
-  /** false = 任何状态码都算成功（等价于 Obsidian requestUrl 的 throw:false） */
+  /** false = every status counts as success */
   successCodes?: number[] | false;
   compression?: boolean;
   debug?: boolean;
@@ -34,7 +34,7 @@ interface ZoteroPrefs {
   unregisterObserver(observerID: symbol): void;
 }
 
-/** Zotero.Reader 划词弹窗事件（renderTextSelectionPopup 等） */
+/** Zotero.Reader popup events (renderTextSelectionPopup etc.) */
 interface ZoteroReaderEvent {
   reader: unknown;
   doc: Document;
@@ -54,7 +54,7 @@ interface ZoteroReader {
 
 interface ZoteroPreferencePaneOption {
   pluginID: string;
-  /** 面板 XHTML fragment 的 URI（可为插件根目录相对路径） */
+  /** URI of the pane XHTML fragment (may be relative to the plugin root) */
   src: string;
   label?: string;
   image?: string;
@@ -104,7 +104,7 @@ interface ZoteroAPI {
 
 declare const Zotero: ZoteroAPI;
 
-/** 插件沙箱里可用的 XPCOM 相关全局 */
+/** XPCOM globals available in the plugin sandbox */
 declare const Services: any;
 declare const Components: any;
 declare const Cu: any;
